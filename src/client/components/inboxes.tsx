@@ -5,12 +5,17 @@ import { bytes, expiryPresets, relative, shortUrl } from "../format";
 import { t } from "../i18n";
 import { CopyButton, Qr, toast, useAsync } from "./ui";
 
+// Conservative defaults: an upload link can be used by anyone who has it, so it starts limited.
+// Clear the fields for no limit.
+const DEFAULT_MAX_FILES = "10";
+const DEFAULT_MAX_MB = "100";
+
 export function InboxesPage({ onShowReceived }: { onShowReceived: () => void }) {
   const { data: inboxes, error, reload } = useAsync(() => api.inboxes(), []);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
-  const [maxFiles, setMaxFiles] = useState("");
-  const [maxMb, setMaxMb] = useState("");
+  const [maxFiles, setMaxFiles] = useState(DEFAULT_MAX_FILES);
+  const [maxMb, setMaxMb] = useState(DEFAULT_MAX_MB);
   const [expiry, setExpiry] = useState(String(7 * 86400));
   const [formError, setFormError] = useState<string | null>(null);
   const [qrFor, setQrFor] = useState<string | null>(null);
@@ -31,8 +36,8 @@ export function InboxesPage({ onShowReceived }: { onShowReceived: () => void }) 
       toast(t.inboxCreated);
       setName("");
       setNote("");
-      setMaxFiles("");
-      setMaxMb("");
+      setMaxFiles(DEFAULT_MAX_FILES);
+      setMaxMb(DEFAULT_MAX_MB);
       reload();
     } catch (err) {
       setFormError((err as Error).message);
