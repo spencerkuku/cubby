@@ -1,0 +1,3 @@
+# Admin password for the dashboard and API.
+# Generate one with: openssl rand -hex 32
+ADMIN_TOKEN=change-me-to-a-long-random-string

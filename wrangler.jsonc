@@ -1,0 +1,51 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cubby",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The admin dashboard (built by Vite). The Worker runs first for every
+  // request so short links like /abc can never be shadowed by a static file.
+  "assets": {
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    "run_worker_first": true
+  },
+
+  // Resource names below are defaults. `wrangler deploy` (and the
+  // Deploy to Cloudflare button) create them automatically if missing.
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "cubby-files" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "cubby-db", "migrations_dir": "migrations" }
+  ],
+
+  // Brute-force protection for passwords, login and public upload inboxes.
+  "ratelimits": [
+    { "name": "AUTH_LIMITER", "namespace_id": "41001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "INBOX_LIMITER", "namespace_id": "41002", "simple": { "limit": 30, "period": 60 } },
+    // Requests that authenticate with the admin token as a Bearer header (use API keys for automation).
+    { "name": "BEARER_LIMITER", "namespace_id": "41003", "simple": { "limit": 120, "period": 60 } }
+  ],
+
+  // Hourly cleanup of expired / used-up items and abandoned uploads.
+  "triggers": { "crons": ["17 * * * *"] },
+
+  "vars": {
+    // Optional: where "/" redirects to. Leave empty to show a small landing page.
+    "HOME_URL": "",
+    // Optional: serve files from a separate hostname (e.g. "f.example.com")
+    // for full origin isolation. Route that hostname to this Worker too.
+    "FILES_HOST": "",
+    // Maximum size of a single file in bytes (default 5 GiB).
+    "MAX_FILE_SIZE": "5368709120",
+    // Length of randomly generated slugs.
+    "SLUG_LENGTH": "6"
+  },
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": { "enabled": true }
+  }
+}

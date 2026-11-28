@@ -1,0 +1,56 @@
+{
+  "name": "cubby",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted short links + file sharing on Cloudflare Workers, R2 and D1.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run db:migrate:local && vite dev",
+    "build": "vite build",
+    "preview": "npm run build && vite preview",
+    "deploy": "npm run build && npm run db:migrate:remote && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "types": "wrangler types src/worker/worker-configuration.d.ts --strict-vars=false",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p src/worker && tsc --noEmit -p test",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_TOKEN": {
+        "description": "Admin password for the dashboard and API. Use a long random string (e.g. `openssl rand -hex 32`)."
+      }
+    }
+  },
+  "dependencies": {
+    "docx-preview": "^0.4.1",
+    "hono": "^4.13.23",
+    "jszip": "^3.10.2",
+    "preact": "^11.2.0",
+    "uqr": "^0.1.3",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.2",
+    "@cloudflare/vitest-plugin": "^1.10.0",
+    "@preact/preset-vite": "^2.10.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.0"
+  },
+  "allowScripts": {
+    "workerd@1.20261127.1": true,
+    "workerd@1.20261123.1": true,
+    "esbuild@0.28.2": true
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/spencerkuku/cubby"
+  }
+}
