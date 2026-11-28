@@ -1,0 +1,194 @@
+# Cubby
+
+**Your own short links, file drops and pastebin, on Cloudflare's free tier.**
+
+Paste a URL and get a short link. Drop a file and get a link to it. Paste some text and get a shareable, syntax-highlighted page. Everything runs on a single Cloudflare Worker with R2 for storage and D1 for metadata, deployed to your own account, on your own domain.
+
+[繁體中文說明](./README.zh-TW.md)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/spencerkuku/cubby)
+
+## Features
+
+- **One box for everything.** Paste a link, type text, or drop files. It figures out which you meant.
+- **Short links** with custom slugs (in any language, e.g. `/我的連結`), editable destinations and redirect stats.
+- **File hosting** up to 5 GiB per file by default. Large files upload in parallel 50 MiB parts with progress and retries. Downloads support resume (`Range`), caching (`ETag`), and inline preview for images, video, audio and PDF.
+- **Document preview in the browser.** Word (`.docx`), Excel (`.xlsx`, `.xls`, `.ods`, `.csv`), PowerPoint (`.pptx`, simplified) and text/code files open in a viewer page with a download button; PDFs use the browser's own viewer. Rendering happens in the visitor's browser, so files never go to a third-party service. Scripts like `curl` still get the raw file, and `?raw` forces it.
+- **Text pastes** with syntax highlighting and a raw view.
+- **Protection on anything:** passwords, view limits, burn after reading, expiry dates, private mode.
+- **Upload links.** Send someone a link and they can upload files to you without an account. You set the file count, size limit and expiry.
+- **Visit analytics** per item: daily visits, countries, referrers and devices.
+- **API keys** scoped to "upload only" or "full", revocable per device.
+- **Ready-made integrations** for ShareX (`.sxcu` export), iOS Shortcuts and `curl`.
+- **QR codes** for every link.
+- **Backup and restore** as a single JSON file.
+- **Hourly cleanup** of expired items and abandoned uploads.
+- **English and Traditional Chinese.** The dashboard has a language switch; visitor pages (password prompt, text viewer, errors) follow the browser's language.
+
+## Deploy
+
+You need a Cloudflare account and Node.js 20 or later. R2 must be enabled on the account once (Dashboard → R2); the free tier is enough.
+
+### Option A: Deploy button
+
+Click **Deploy to Cloudflare** above. Cloudflare forks the repo, provisions the R2 bucket and D1 database named in `wrangler.jsonc`, asks you for `ADMIN_TOKEN`, and runs `npm run deploy` (which applies the D1 migrations). Every push to your fork then redeploys automatically. If provisioning fails on your account, use option B.
+
+### Option B: From your machine
+
+```bash
+git clone https://github.com/spencerkuku/cubby.git
+cd cubby
+npm install
+npx wrangler login
+
+# Create storage (names must match wrangler.jsonc)
+npx wrangler r2 bucket create cubby-files
+npx wrangler d1 create cubby-db      # paste the printed database_id into wrangler.jsonc
+
+# Set your admin password (use a long random string)
+openssl rand -hex 32 | npx wrangler secret put ADMIN_TOKEN
+
+npm run deploy
+```
+
+Open `https://<your-worker>.workers.dev/admin` and sign in with the token.
+
+### Use your own domain
+
+In the Cloudflare dashboard, open the Worker → **Settings → Domains & Routes → Add → Custom domain**, for example `go.example.com`. Short links take the shape `https://go.example.com/abc123`.
+
+## Configuration
+
+Set these in `vars` in `wrangler.jsonc`:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `HOME_URL` | empty | Where `/` redirects to. Empty shows a small landing page. |
+| `FILES_HOST` | empty | Serve files from a separate hostname such as `f.example.com`. See [Security](#security). |
+| `MAX_FILE_SIZE` | `5368709120` | Largest file accepted, in bytes. |
+| `SLUG_LENGTH` | `6` | Length of random slugs (62⁶ ≈ 56 billion combinations). |
+
+Secrets: set `ADMIN_TOKEN` with `wrangler secret put ADMIN_TOKEN`. Rotating it signs out every browser and invalidates every password unlock.
+
+## API
+
+Authenticate with `Authorization: Bearer <ADMIN_TOKEN or API key>`. Every response is JSON. Errors look like `{ "error": "..." }`.
+
+Options accepted when creating anything:
+
+| Option | Type | Notes |
+| --- | --- | --- |
+| `slug` | string | Custom slug: 1–64 letters (any language), digits, `-` or `_`. Returned URLs are percent-encoded. Returns `409` if taken. |
+| `expiresIn` / `expiresAt` | seconds / Unix ms | When it stops working. |
+| `maxViews` | number | `1` means burn after reading. |
+| `password` | string | Visitors must enter it first. For file uploads, send it in the `X-Password` header. |
+| `private` | boolean | Only you can open it, from the dashboard. |
+| `note` | string | Only visible to you. |
+
+### Short links
+
+```bash
+curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"url":"https://example.com/long/path","slug":"promo","expiresIn":604800}' \
+  https://go.example.com/api/links
+```
+
+### Files
+
+```bash
+# Single request, up to about 90 MB
+curl -T report.pdf -H "Authorization: Bearer $KEY" https://go.example.com/api/files/report.pdf
+
+# Options go in the query string
+curl -T secret.zip -H "Authorization: Bearer $KEY" -H "X-Password: hunter2" \
+  "https://go.example.com/api/files/secret.zip?maxViews=1&expiresIn=86400"
+```
+
+Larger files use multipart upload. The dashboard handles this automatically.
+
+1. `POST /api/uploads` with `{ filename, size, contentType }` returns `{ slug, uploadId, partSize, partCount }`.
+2. `PUT /api/uploads/:slug/:partNumber?uploadId=…` for each part. Every part is exactly `partSize` bytes except the last. Each call returns `{ partNumber, etag }`.
+3. `POST /api/uploads/:slug/complete` with `{ uploadId, parts }`.
+4. To cancel: `DELETE /api/uploads/:slug?uploadId=…`.
+
+### Text
+
+```bash
+curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"content":"console.log(1)","language":"javascript","title":"demo.js"}' \
+  https://go.example.com/api/pastes
+```
+
+### Everything else
+
+| Method | Path | Scope |
+| --- | --- | --- |
+| `GET` | `/api/items?kind=&q=&before=` | full |
+| `GET` / `PATCH` / `DELETE` | `/api/items/:slug` | full |
+| `GET` | `/api/items/:slug/stats?days=30` | full |
+| `GET` | `/api/items/:slug/content` (owner download, never counts a view) | full |
+| `GET` / `POST` / `DELETE` | `/api/inboxes`, `/api/inboxes/:id` | full |
+| `GET` / `POST` / `DELETE` | `/api/keys`, `/api/keys/:id` | admin only |
+| `GET` / `POST` | `/api/export`, `/api/import` | admin only |
+
+Public URLs:
+
+| Path | What it does |
+| --- | --- |
+| `/:slug` | Redirect, file or paste page |
+| `/:slug/<anything>` | Same file, under a readable name, e.g. `/abc123/report.pdf` |
+| `/:slug/raw` | Paste as plain text |
+| `/:slug?download` | Force a file to download instead of previewing |
+| `/u/:id` | Public upload page for an upload link |
+
+## Security
+
+This is a single-owner tool: you deploy it, and only you (and your API keys) can create things. Visitors can only open what you share.
+
+- **Uploaded files can't run code on your domain.** Only images, audio, video, PDF and plain text are shown in the browser. Everything else (HTML, SVG, JavaScript…) is forced to download. Every file is also served with `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. For full isolation, set `FILES_HOST` to a separate subdomain and add it as a second custom domain on the Worker. Files are then served only from that host.
+- **Login** uses an `HttpOnly`, `SameSite=Strict` session cookie, so page scripts can't read it. State-changing requests also require a custom header as a CSRF guard. Token checks are constant-time. Sessions are stateless: signing out clears the cookie in that browser, and rotating `ADMIN_TOKEN` signs out every browser.
+- **The dashboard** is served with a strict `Content-Security-Policy` (no inline scripts), `X-Frame-Options: DENY` and `nosniff`.
+- **Passwords** on items are hashed with PBKDF2-SHA256 (100k iterations). Password attempts, logins, upload-link uploads and requests that use the admin token as a `Bearer` header are rate-limited per IP. Use API keys, not the admin token, for scripts.
+- **Short links** only accept `http(s)` destinations and can't point back at the shortener.
+- **View limits** are counted atomically, so two people can't both get the last view. Link-preview bots (Slack, Discord, iMessage…) don't use up views.
+- **Upload links** use 22-character random IDs. Files sent through them are always private, and uploaders can't choose slugs. An upload link with no file-count or size limit accepts files up to `MAX_FILE_SIZE` until it expires, so set limits before sharing one widely.
+- **The document viewer** renders untrusted files with a CSP that allows only this site's own bundled scripts, so macros or HTML inside a document can't run. Spreadsheet cells and text are inserted as text, never as HTML. Opening the viewer doesn't use up a view; loading the file does.
+- **Backups are validated on import** with the same rules as creating items, so an edited backup file can't smuggle in unsafe links.
+- `robots.txt` disallows all crawlers, and pages are marked `noindex`.
+
+Want a second lock on the dashboard? Put `/admin*` and `/api/*` behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-public-app/) (free for up to 50 users). Leave `/api/upload`, `/api/files/*` and `/api/uploads/*` outside Access if you use API keys from scripts.
+
+## Cost
+
+A personal deployment normally fits within Cloudflare's free tier:
+
+- Workers: 100k requests a day.
+- R2: 10 GB of storage, with free egress.
+- D1: 5 GB of storage and 100k row writes a day. Each visit writes about 5 rows for stats.
+
+Check the current limits on Cloudflare's pricing pages before relying on them.
+
+## Development
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars   # set a local ADMIN_TOKEN
+npm run dev                      # dashboard at http://localhost:5173/admin
+npm run check                    # type-check + tests (Vitest in the Workers runtime)
+```
+
+Project layout:
+
+```
+src/worker/    Cloudflare Worker (Hono): routes, auth, storage, cleanup
+src/client/    Dashboard and upload page (Preact + Vite)
+src/shared/    Types shared by both
+migrations/    D1 schema
+test/          Integration tests against the real runtime (Miniflare)
+```
+
+After changing bindings in `wrangler.jsonc`, run `npm run types`. Schema changes go in a new file in `migrations/`, applied by `npm run deploy` before the new code goes live.
+
+## License
+
+[MIT](./LICENSE)

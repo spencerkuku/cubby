@@ -1,0 +1,194 @@
+# Cubby
+
+**部署在你自己 Cloudflare 帳號上的短網址、檔案分享和貼文工具，免費方案就能跑。**
+
+貼上網址就產生短網址；丟進檔案就產生下載連結；貼一段文字就產生有語法高亮、可以分享的頁面。整個服務是一個 Cloudflare Worker，檔案存在 R2，資料存在 D1，使用你自己的網域。
+
+[English](./README.md)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/spencerkuku/cubby)
+
+## 功能
+
+- **一個輸入框搞定**：貼網址、打文字或拖檔案進來都可以，它會判斷你要做什麼。
+- **短網址**：可以自訂短碼（中英文都可以，例如 `/我的連結`），建立後還能改目標網址，並記錄點擊統計。
+- **檔案分享**：預設每個檔案最大 5 GiB。大檔案會切成 50 MiB 的分段平行上傳，有進度條，失敗會自動重試。下載支援續傳（`Range`）和快取（`ETag`）；圖片、影片、音訊和 PDF 可以直接在瀏覽器預覽。
+- **文件線上預覽**：Word（`.docx`）、Excel（`.xlsx`、`.xls`、`.ods`、`.csv`）、PowerPoint（`.pptx`，簡化版）和文字／程式碼檔案，會在預覽頁直接顯示，旁邊有下載按鈕；PDF 使用瀏覽器內建的檢視器。轉換在訪客的瀏覽器內完成，檔案不會送到第三方服務。`curl` 等腳本仍會拿到原始檔，加上 `?raw` 也可以強制下載原始檔。
+- **文字貼文**：有語法高亮，也有純文字版本。
+- **每個項目都能加保護**：密碼、觀看次數上限、閱後即焚、到期時間、私人模式。
+- **收件連結**：把連結傳給別人，對方不用註冊就能上傳檔案給你。你可以限制檔案數、單檔大小和到期時間。
+- **點擊分析**：每個項目都有每日次數、國家、來源網站和裝置的統計。
+- **API key**：分成「只能上傳」和「完整權限」兩種，每台裝置可以各自撤銷。
+- **現成的工具整合**：ShareX（匯出 `.sxcu` 設定檔）、iOS 捷徑和 `curl`。
+- **QR code**：每個連結都能產生。
+- **備份與還原**：匯出成一個 JSON 檔。
+- **每小時自動清理**：刪除過期項目和中斷的上傳。
+- **中英雙語**：後台可以切換英文／繁體中文；訪客看到的頁面（密碼頁、文字分享頁、錯誤頁）會跟著瀏覽器語言。
+
+## 部署
+
+需要一個 Cloudflare 帳號和 Node.js 20 以上。帳號第一次使用時，要先在 Dashboard → R2 啟用 R2（免費方案就夠）。
+
+### 方法 A：一鍵部署
+
+點上面的 **Deploy to Cloudflare**。Cloudflare 會 fork 這個 repo，依照 `wrangler.jsonc` 裡的名稱建立 R2 bucket 和 D1 資料庫，請你設定 `ADMIN_TOKEN`，然後執行 `npm run deploy`（會一併套用 D1 migration）。之後每次 push 到你的 fork 都會自動重新部署。如果你的帳號自動建立資源失敗，請改用方法 B。
+
+### 方法 B：在自己電腦上部署
+
+```bash
+git clone https://github.com/spencerkuku/cubby.git
+cd cubby
+npm install
+npx wrangler login
+
+# 建立儲存空間（名稱要跟 wrangler.jsonc 一致）
+npx wrangler r2 bucket create cubby-files
+npx wrangler d1 create cubby-db      # 把印出來的 database_id 貼進 wrangler.jsonc
+
+# 設定管理密碼（請用夠長的隨機字串）
+openssl rand -hex 32 | npx wrangler secret put ADMIN_TOKEN
+
+npm run deploy
+```
+
+打開 `https://<你的-worker>.workers.dev/admin`，用剛才設定的 token 登入。
+
+### 使用自己的網域
+
+在 Cloudflare Dashboard 打開這個 Worker，進入 **Settings → Domains & Routes → Add → Custom domain**，加上例如 `go.example.com`。之後短網址就會是 `https://go.example.com/abc123`。
+
+## 設定
+
+在 `wrangler.jsonc` 的 `vars` 裡設定：
+
+| 變數 | 預設值 | 用途 |
+| --- | --- | --- |
+| `HOME_URL` | 空白 | 首頁 `/` 要跳轉到哪裡。空白的話會顯示簡單的首頁。 |
+| `FILES_HOST` | 空白 | 讓檔案從另一個網域提供，例如 `f.example.com`。詳見[安全性](#安全性)。 |
+| `MAX_FILE_SIZE` | `5368709120` | 單一檔案大小上限（bytes）。 |
+| `SLUG_LENGTH` | `6` | 隨機短碼的長度（62⁶ 約 560 億種組合）。 |
+
+Secret：用 `wrangler secret put ADMIN_TOKEN` 設定 `ADMIN_TOKEN`。更換它之後，所有瀏覽器都會被登出，已經輸入過的項目密碼也要重新輸入。
+
+## API
+
+用 `Authorization: Bearer <ADMIN_TOKEN 或 API key>` 驗證。所有回應都是 JSON，錯誤格式是 `{ "error": "..." }`。
+
+建立任何項目都可以帶這些選項：
+
+| 選項 | 型別 | 說明 |
+| --- | --- | --- |
+| `slug` | string | 自訂短碼：1–64 個字元，可用任何語言的文字、數字、`-` 或 `_`。回傳的網址會經過百分比編碼。已被使用時回傳 `409`。 |
+| `expiresIn` / `expiresAt` | 秒 / Unix 毫秒 | 什麼時候失效。 |
+| `maxViews` | number | 設成 `1` 就是閱後即焚。 |
+| `password` | string | 訪客要先輸入密碼。上傳檔案時改放在 `X-Password` header。 |
+| `private` | boolean | 只有你能從後台打開。 |
+| `note` | string | 只有你看得到的備註。 |
+
+### 短網址
+
+```bash
+curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"url":"https://example.com/long/path","slug":"promo","expiresIn":604800}' \
+  https://go.example.com/api/links
+```
+
+### 檔案
+
+```bash
+# 單一請求上傳，最大約 90 MB
+curl -T report.pdf -H "Authorization: Bearer $KEY" https://go.example.com/api/files/report.pdf
+
+# 選項放在網址參數
+curl -T secret.zip -H "Authorization: Bearer $KEY" -H "X-Password: hunter2" \
+  "https://go.example.com/api/files/secret.zip?maxViews=1&expiresIn=86400"
+```
+
+更大的檔案用分段上傳，後台會自動處理：
+
+1. `POST /api/uploads`，body 帶 `{ filename, size, contentType }`，會回傳 `{ slug, uploadId, partSize, partCount }`。
+2. 每一段呼叫 `PUT /api/uploads/:slug/:partNumber?uploadId=…`。除了最後一段，每段都必須剛好是 `partSize` bytes。每次會回傳 `{ partNumber, etag }`。
+3. `POST /api/uploads/:slug/complete`，body 帶 `{ uploadId, parts }`。
+4. 要取消就呼叫 `DELETE /api/uploads/:slug?uploadId=…`。
+
+### 文字
+
+```bash
+curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"content":"console.log(1)","language":"javascript","title":"demo.js"}' \
+  https://go.example.com/api/pastes
+```
+
+### 其他 API
+
+| Method | 路徑 | 需要的權限 |
+| --- | --- | --- |
+| `GET` | `/api/items?kind=&q=&before=` | full |
+| `GET` / `PATCH` / `DELETE` | `/api/items/:slug` | full |
+| `GET` | `/api/items/:slug/stats?days=30` | full |
+| `GET` | `/api/items/:slug/content`（擁有者下載，不計觀看次數） | full |
+| `GET` / `POST` / `DELETE` | `/api/inboxes`、`/api/inboxes/:id` | full |
+| `GET` / `POST` / `DELETE` | `/api/keys`、`/api/keys/:id` | 僅 admin |
+| `GET` / `POST` | `/api/export`、`/api/import` | 僅 admin |
+
+公開網址：
+
+| 路徑 | 用途 |
+| --- | --- |
+| `/:slug` | 跳轉、檔案或貼文頁面 |
+| `/:slug/<任意名稱>` | 同一個檔案，網址比較好讀，例如 `/abc123/report.pdf` |
+| `/:slug/raw` | 貼文的純文字版本 |
+| `/:slug?download` | 強制下載，不在瀏覽器預覽 |
+| `/u/:id` | 收件連結的公開上傳頁 |
+
+## 安全性
+
+這是給單一擁有者用的工具：你自己部署，只有你（和你發的 API key）能建立內容。訪客只能打開你分享出去的東西。
+
+- **上傳的檔案無法在你的網域上執行程式碼**：只有圖片、音訊、影片、PDF 和純文字會在瀏覽器顯示，其他類型（HTML、SVG、JavaScript…）一律強制下載。每個檔案回應都會帶 `X-Content-Type-Options: nosniff` 和沙箱化的 `Content-Security-Policy`。如果要完全隔離，可以把 `FILES_HOST` 設成另一個子網域，並把它也加成這個 Worker 的 custom domain，檔案就只會從那個網域提供。
+- **登入**：使用 `HttpOnly`、`SameSite=Strict` 的 session cookie，網頁上的 JS 讀不到。會改變資料的請求還要帶自訂 header 來防 CSRF。Token 比對採用固定時間比較，避免時間差攻擊。Session 不存在伺服器端：登出只會清掉該瀏覽器的 cookie；要讓所有瀏覽器登出，請更換 `ADMIN_TOKEN`。
+- **管理後台**：回應帶有嚴格的 `Content-Security-Policy`（不允許行內腳本）、`X-Frame-Options: DENY` 和 `nosniff`。
+- **項目密碼**：用 PBKDF2-SHA256（十萬次迭代）雜湊後儲存。輸入密碼、登入、透過收件連結上傳，以及用 `Bearer` 標頭帶管理員權杖的請求，都有依 IP 的速率限制。腳本請改用 API key，不要用管理員權杖。
+- **短網址**：目標只接受 `http(s)`，也不能指回短網址服務本身。
+- **觀看次數上限**：計數是原子操作，兩個人不會同時拿到最後一次觀看。連結預覽機器人（Slack、Discord、iMessage…）不會消耗次數。
+- **收件連結**：使用 22 字元的隨機 ID。透過它上傳的檔案一律是私人的，上傳者也不能自訂短碼。沒有設定檔案數量或大小上限的收件連結，在到期前都能收到最大 `MAX_FILE_SIZE` 的檔案，要大範圍分享前請先設好限制。
+- **文件預覽頁**：用 CSP 限制只能執行本站自己打包的程式，文件裡的巨集或 HTML 都無法執行；試算表儲存格和文字一律當成純文字插入。開啟預覽頁不會消耗觀看次數，真正載入檔案時才會計算。
+- **匯入備份時會重新驗證**：套用跟建立項目相同的規則，被竄改的備份檔無法塞進不安全的連結。
+- `robots.txt` 禁止所有爬蟲，頁面也都標記為 `noindex`。
+
+想替後台再加一道鎖？可以把 `/admin*` 和 `/api/*` 放到 [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-public-app/) 後面（50 人以內免費）。如果有用 API key 從腳本上傳，記得把 `/api/upload`、`/api/files/*` 和 `/api/uploads/*` 排除在 Access 之外。
+
+## 費用
+
+個人使用通常落在 Cloudflare 的免費額度內：
+
+- **Workers**：每天 10 萬次請求。
+- **R2**：10 GB 儲存空間，下載流量免費。
+- **D1**：5 GB 儲存空間，每天 10 萬列寫入。每次造訪大約寫入 5 列統計資料。
+
+使用前請到 Cloudflare 的價格頁面確認最新額度。
+
+## 開發
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars   # 設定本機用的 ADMIN_TOKEN
+npm run dev                      # 後台在 http://localhost:5173/admin
+npm run check                    # 型別檢查 + 測試（在 Workers runtime 裡跑 Vitest）
+```
+
+專案結構：
+
+```
+src/worker/    Cloudflare Worker（Hono）：路由、驗證、儲存、清理
+src/client/    後台與上傳頁（Preact + Vite）
+src/shared/    前後端共用型別
+migrations/    D1 資料表結構
+test/          在真實 runtime（Miniflare）跑的整合測試
+```
+
+修改 `wrangler.jsonc` 的 binding 後，要執行 `npm run types`。資料表變更請在 `migrations/` 新增檔案，`npm run deploy` 會在新程式上線前先套用。
+
+## 授權
+
+[MIT](./LICENSE)
