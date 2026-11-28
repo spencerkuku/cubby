@@ -1,8 +1,9 @@
 # Keeps a copy made with the "Deploy to Cloudflare" button up to date.
 #
-# That button copies this repository into your own account; later releases are not pulled in
-# automatically. Run this workflow (Actions → Sync with upstream → Run workflow) to merge the
-# latest version into your copy. Pushing the merge triggers Workers Builds, which redeploys.
+# That button copies this repository into your own account (without .github/workflows and
+# without the git history); later releases are not pulled in automatically. Add this file to
+# your copy once (see README → Updating), then run it from Actions → Sync with upstream → Run
+# workflow. It merges the latest version and pushes, and Workers Builds redeploys.
 # Variables you set in the Cloudflare dashboard are kept (see `keep_vars` in wrangler.jsonc).
 #
 # Prefer automatic updates? Uncomment the `schedule` block below. Updates then land without
@@ -82,7 +83,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Keep this deployment's settings in wrangler.jsonc
+      - name: Keep this deployment's settings and workflow files
         if: steps.merge.outputs.changed == 'true'
         run: |
           set -euo pipefail
@@ -91,9 +92,21 @@ jobs:
           cp .github/scripts/keep-deploy-settings.mjs "$tool/"
           (cd "$tool" && npm install --silent --no-save --no-package-lock jsonc-parser@3.3.1)
           node "$tool/keep-deploy-settings.mjs" "$RUNNER_TEMP/wrangler.mine.jsonc" wrangler.jsonc
-          if ! git diff --quiet -- wrangler.jsonc; then
-            git add wrangler.jsonc
-            git commit -m "chore: keep this deployment's settings after sync"
+          git add wrangler.jsonc
+
+          # The Actions token may not push changes to .github/workflows, so leave this repo's
+          # workflow files exactly as they were before the merge.
+          skipped=""
+          for f in $(git diff --name-only ORIG_HEAD HEAD -- .github/workflows); do
+            if git cat-file -e "ORIG_HEAD:$f" 2>/dev/null; then git checkout ORIG_HEAD -- "$f"; else git rm -q -- "$f"; fi
+            skipped="$skipped $f"
+          done
+          if [ -n "$skipped" ]; then
+            echo "::notice::Upstream workflow changes were not applied (the Actions token can't push them):$skipped. Copy them by hand if you want them."
+          fi
+
+          if ! git diff --cached --quiet; then
+            git commit -q -m "chore: keep this deployment's settings and workflows after sync"
           fi
 
       - name: Push

@@ -63,24 +63,24 @@ New versions of Cubby are not applied to your deployment automatically. Your set
 
 ### If you used the Deploy button
 
-Your copy includes a workflow that does the update for you:
+Cloudflare's copy doesn't include `.github/workflows` and doesn't share this repository's history, so add the update workflow once:
 
-1. In your repository on GitHub, open **Actions → Sync with upstream → Run workflow**.
-2. It merges the latest Cubby into your copy and pushes, and Workers Builds redeploys.
+1. In your repository on GitHub, choose **Add file → Create new file**, name it `.github/workflows/sync-upstream.yml`, paste the contents of [sync-upstream.yml](https://github.com/spencerkuku/cubby/blob/main/.github/workflows/sync-upstream.yml), and commit it.
+2. Whenever you want to update, open **Actions → Sync with upstream → Run workflow**. It merges the latest Cubby into your copy and pushes, and Workers Builds redeploys.
 
-It keeps what the Deploy button wrote into your `wrangler.jsonc` (Worker name, bucket and database names, `database_id`, routes), while taking in new settings from Cubby. If the merge can't be done automatically, the run fails without changing anything and tells you to update by hand. To update every week without clicking, uncomment the `schedule` block in `.github/workflows/sync-upstream.yml`.
+It keeps what the Deploy button wrote into your `wrangler.jsonc` (Worker name, bucket and database names, `database_id`, routes) while taking in new settings from Cubby. It never changes your `.github/workflows` files (GitHub doesn't let the Actions token do that); if an update touches them, the run says so and you can copy them by hand. If the merge can't be done automatically, the run fails without changing anything. To update every week without clicking, uncomment the `schedule` block in the workflow.
 
 ### By hand (or if you cloned the repository)
 
 ```bash
 git remote add upstream https://github.com/spencerkuku/cubby.git   # once
-git pull upstream main
+git pull upstream main             # Deploy button copies: add --allow-unrelated-histories the first time
 npm install
 git push                 # Deploy button copies: Workers Builds redeploys
 npm run deploy           # local installs: deploy and apply new D1 migrations
 ```
 
-If `git pull` reports a conflict in `wrangler.jsonc`, keep your own names and IDs and take the new lines from upstream.
+If `git pull` reports a conflict in `wrangler.jsonc`, keep your own names and IDs (`name`, `bucket_name`, `database_name`, `database_id`) and take every other change from upstream. For other files, take upstream's version.
 
 ## Configuration
 

@@ -63,24 +63,24 @@ Cubby 的新版本不會自動套用到你的部署。更新時，你在 Cloudfl
 
 ### 如果你是用一鍵部署
 
-你的 repo 裡附了一個會幫你更新的 workflow：
+Cloudflare 複製出來的 repo 不包含 `.github/workflows`，也跟這個 repo 沒有共同的 git 歷史，所以要先手動加一次更新用的 workflow：
 
-1. 到你在 GitHub 上的 repo，打開 **Actions → Sync with upstream → Run workflow**。
-2. 它會把最新版 Cubby 合併進你的 repo 並 push，Workers Builds 就會自動重新部署。
+1. 到你在 GitHub 上的 repo，選 **Add file → Create new file**，檔名填 `.github/workflows/sync-upstream.yml`，貼上 [sync-upstream.yml](https://github.com/spencerkuku/cubby/blob/main/.github/workflows/sync-upstream.yml) 的內容後 commit。
+2. 之後想更新時，打開 **Actions → Sync with upstream → Run workflow**。它會把最新版 Cubby 合併進你的 repo 並 push，Workers Builds 就會自動重新部署。
 
-它會保留一鍵部署寫進你 `wrangler.jsonc` 的內容（Worker 名稱、bucket 和資料庫名稱、`database_id`、網域路由），同時帶入 Cubby 的新設定。如果無法自動合併，這次執行會直接失敗、不改動任何東西，並提示你改用手動更新。想每週自動更新、不用手動按的話，把 `.github/workflows/sync-upstream.yml` 裡的 `schedule` 區塊取消註解。
+它會保留一鍵部署寫進你 `wrangler.jsonc` 的內容（Worker 名稱、bucket 和資料庫名稱、`database_id`、網域路由），同時帶入 Cubby 的新設定。它不會改動你 `.github/workflows` 裡的檔案（GitHub 不允許 Actions 的 token 修改這些檔案）；如果新版本有改到這些檔案，執行結果會提示你，可以自己手動複製。如果無法自動合併，這次執行會直接失敗、不改動任何東西。想每週自動更新、不用手動按的話，把 workflow 裡的 `schedule` 區塊取消註解。
 
 ### 手動更新（或你是用 git clone 安裝）
 
 ```bash
 git remote add upstream https://github.com/spencerkuku/cubby.git   # 只需要第一次
-git pull upstream main
+git pull upstream main             # 一鍵部署的 repo：第一次要加上 --allow-unrelated-histories
 npm install
 git push                 # 一鍵部署的 repo：Workers Builds 會自動重新部署
 npm run deploy           # 本機安裝：部署並套用新的 D1 migration
 ```
 
-如果 `git pull` 回報 `wrangler.jsonc` 衝突，保留你自己的名稱和 ID，並採用上游新增的設定。
+如果 `git pull` 回報 `wrangler.jsonc` 衝突，保留你自己的名稱和 ID（`name`、`bucket_name`、`database_name`、`database_id`），其他變更都採用上游的版本；其他檔案的衝突也一律採用上游的版本。
 
 ## 設定
 
