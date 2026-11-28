@@ -265,6 +265,7 @@ const en = {
   errInboxGone: "This upload link doesn't exist or has expired.",
   errInboxFull: "This upload link has reached its file limit.",
   errRequestFailed: (status: number) => `Request failed (${status}).`,
+  errItemGone: "This item no longer exists. It may have been deleted, expired, or used up its views.",
 };
 
 export type Dict = typeof en;
@@ -509,6 +510,7 @@ const zhTW: Dict = {
   errInboxGone: "這個收件連結不存在或已過期。",
   errInboxFull: "這個收件連結已達檔案數量上限。",
   errRequestFailed: (status) => `請求失敗（${status}）。`,
+  errItemGone: "這個項目已經不存在，可能已被刪除、過期，或觀看次數已用完（例如閱後即焚）。",
 };
 
 const DICTS: Record<Lang, Dict> = { en, "zh-TW": zhTW };
@@ -578,6 +580,7 @@ export function localizeError(status: number, message: string): string {
   if (/can't point back/.test(message)) return t.errSelfLink;
   if (status === 413) return t.errFileTooLarge;
   if (/upload link doesn't exist/.test(message)) return t.errInboxGone;
+  if (status === 404 && /^Item not found/.test(message)) return t.errItemGone;
   if (/reached its file limit/.test(message)) return t.errInboxFull;
   if ((m = message.match(/^(?:Request|Upload) failed \((\d+)\)/))) return t.errRequestFailed(Number(m[1]));
   return message;

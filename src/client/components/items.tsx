@@ -31,6 +31,13 @@ export function ItemList({ refreshKey, initialFilter = "" }: { refreshKey: numbe
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  // Refresh when the tab comes back into view, so the list doesn't show deleted items.
+  const [focusTick, setFocusTick] = useState(0);
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && setFocusTick((n) => n + 1);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   // Debounce search typing.
   useEffect(() => {
@@ -62,7 +69,7 @@ export function ItemList({ refreshKey, initialFilter = "" }: { refreshKey: numbe
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, query, refreshKey]);
+  }, [filter, query, refreshKey, focusTick]);
 
   async function loadMore() {
     const res = await api.items(params(next));

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Item, ItemStats, UpdateItemRequest } from "../../shared/types";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import { bytes, dateTime, displayUrl, relative } from "../format";
 import { t } from "../i18n";
 import { previewableKind } from "../../shared/preview";
@@ -136,6 +136,24 @@ export function Drawer({
     setRemovePassword(false);
     setConfirmDelete(false);
     setError(null);
+  }, [item.slug]);
+
+  // The list can be stale (another tab deleted it, a burn-after-reading view used it up,
+  // it expired). Re-check on open and drop it from the list if it's gone.
+  useEffect(() => {
+    let alive = true;
+    api.item(item.slug).then(
+      (fresh) => alive && onChange(fresh),
+      (err) => {
+        if (!alive || !(err instanceof ApiError) || err.status !== 404) return;
+        toast(t.errItemGone);
+        onDelete(item.slug);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.slug]);
 
   useEffect(() => {
