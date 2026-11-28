@@ -50,6 +50,8 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
   const [result, setResult] = useState<Item | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [queue, setQueue] = useState<QueueEntry[]>([]);
+  // Files wait here until the user presses Upload, so options can be set first.
+  const [staged, setStaged] = useState<File[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
 
@@ -84,6 +86,7 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
   }
 
   async function submit() {
+    if (staged.length) return uploadStaged();
     if (!kind) return;
     setBusy(true);
     setError(null);
@@ -100,6 +103,30 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Add files to the waiting list (nothing is uploaded yet). */
+  function stage(files: File[]) {
+    if (!files.length) return;
+    setError(null);
+    const ok = files.filter((file) => {
+      if (file.size <= config.maxFileSize) return true;
+      toast(t.tooLarge(file.name, bytes(config.maxFileSize)));
+      return false;
+    });
+    if (!ok.length) return;
+    setStaged((cur) => {
+      const key = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
+      const seen = new Set(cur.map(key));
+      return [...cur, ...ok.filter((f) => !seen.has(key(f)))];
+    });
+    setShowOptions(true);
+  }
+
+  function uploadStaged() {
+    const files = staged;
+    setStaged([]);
+    startUploads(files);
   }
 
   function startUploads(files: File[]) {
@@ -132,11 +159,11 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
     const files = [...(e.clipboardData?.files ?? [])];
     if (files.length) {
       e.preventDefault();
-      startUploads(files);
+      stage(files);
     }
   }
 
-  const submitLabel = kind === "link" ? t.shortenLink : kind === "paste" ? t.createPaste : t.create;
+  const submitLabel = staged.length ? t.uploadFiles(staged.length) : kind === "link" ? t.shortenLink : kind === "paste" ? t.createPaste : t.create;
   const isCode = kind === "paste" && text.includes("\n");
 
   return (
@@ -158,7 +185,7 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
           e.preventDefault();
           dragDepth.current = 0;
           setDragging(false);
-          startUploads([...(e.dataTransfer?.files ?? [])]);
+          stage([...(e.dataTransfer?.files ?? [])]);
         }}
       >
         <label class="sr-only" for="composer-input">
@@ -183,6 +210,33 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
         <div class="composer-drop" aria-hidden="true">
           {t.dropToUpload}
         </div>
+        {staged.length > 0 && (
+          <div class="staged" aria-label={t.stagedLabel}>
+            <div class="staged-head">
+              <span class="muted">{t.stagedHint}</span>
+              <button type="button" class="btn small ghost" onClick={() => setStaged([])}>
+                {t.clearFiles}
+              </button>
+            </div>
+            <ul>
+              {staged.map((f, i) => (
+                <li>
+                  <Icon name="file" size={14} />
+                  <span class="staged-name">{f.name}</span>
+                  <span class="muted">{bytes(f.size)}</span>
+                  <button
+                    type="button"
+                    class="btn small ghost"
+                    aria-label={t.removeFile(f.name)}
+                    onClick={() => setStaged((cur) => cur.filter((_, j) => j !== i))}
+                  >
+                    <Icon name="x" size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div class="composer-bar">
           <div class="kind-switch" role="group" aria-label={t.typeGroup}>
             {(["auto", "link", "paste"] as Mode[]).map((m) => (
@@ -201,7 +255,7 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
             hidden
             onChange={(e) => {
               const input = e.target as HTMLInputElement;
-              startUploads([...(input.files ?? [])]);
+              stage([...(input.files ?? [])]);
               input.value = "";
             }}
           />
@@ -211,7 +265,7 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
           </button>
           <span class="spacer" />
           <span class="muted hint">⌘/Ctrl + Enter</span>
-          <button type="button" class="btn primary big" disabled={!kind || busy} onClick={submit}>
+          <button type="button" class="btn primary big" disabled={(!kind && !staged.length) || busy} onClick={submit}>
             {busy ? t.creating : submitLabel}
           </button>
         </div>
@@ -219,7 +273,12 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
           <div class="composer-options">
             <label class="field">
               {t.customSlug}
-              <input class="input mono" value={slug} placeholder={t.slugPlaceholder} onInput={(e) => setSlug((e.target as HTMLInputElement).value)} />
+              <input
+                class="input mono"
+                value={staged.length > 1 ? "" : slug}
+                disabled={staged.length > 1}
+                title={staged.length > 1 ? t.slugSingleOnly : undefined}
+                placeholder={staged.length > 1 ? t.slugSingleOnly : t.slugPlaceholder} onInput={(e) => setSlug((e.target as HTMLInputElement).value)} />
             </label>
             <label class="field">
               {t.expires}
