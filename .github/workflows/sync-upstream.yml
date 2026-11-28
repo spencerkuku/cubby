@@ -1,0 +1,106 @@
+# Keeps a copy made with the "Deploy to Cloudflare" button up to date.
+#
+# That button copies this repository into your own account; later releases are not pulled in
+# automatically. Run this workflow (Actions → Sync with upstream → Run workflow) to merge the
+# latest version into your copy. Pushing the merge triggers Workers Builds, which redeploys.
+# Variables you set in the Cloudflare dashboard are kept (see `keep_vars` in wrangler.jsonc).
+#
+# Prefer automatic updates? Uncomment the `schedule` block below. Updates then land without
+# review, so only do this if you trust upstream releases.
+
+name: Sync with upstream
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream:
+        description: "Upstream repository (owner/name)"
+        default: "spencerkuku/cubby"
+        required: true
+      branch:
+        description: "Upstream branch"
+        default: "main"
+        required: true
+  # schedule:
+  #   - cron: "0 3 * * 1" # every Monday 03:00 UTC
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Never run in the upstream repository itself.
+    if: github.repository != 'spencerkuku/cubby'
+    runs-on: ubuntu-latest
+    env:
+      UPSTREAM: ${{ inputs.upstream || 'spencerkuku/cubby' }}
+      BRANCH: ${{ inputs.branch || 'main' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream
+        id: merge
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM}.git"
+          git fetch --no-tags upstream "${BRANCH}"
+
+          if git merge-base --is-ancestor "upstream/${BRANCH}" HEAD; then
+            echo "Already up to date with ${UPSTREAM}@${BRANCH}."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # This deployment's own wrangler.jsonc (the Deploy button writes IDs and names into it).
+          cp wrangler.jsonc "$RUNNER_TEMP/wrangler.mine.jsonc"
+
+          # The Deploy button may create the copy without upstream's history; allow that case.
+          extra=""
+          if ! git merge-base HEAD "upstream/${BRANCH}" >/dev/null; then
+            echo "No shared history with upstream: merging with --allow-unrelated-histories."
+            extra="--allow-unrelated-histories"
+          fi
+
+          # On conflicting lines, take upstream's version (this copy is meant for deploying).
+          if ! git merge --no-edit -X theirs $extra "upstream/${BRANCH}" -m "chore: sync with ${UPSTREAM}@${BRANCH}"; then
+            git merge --abort || true
+            echo "::error::Could not merge ${UPSTREAM}@${BRANCH} automatically. Update by hand: git pull https://github.com/${UPSTREAM}.git ${BRANCH}, fix the conflicts, then push."
+            exit 1
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.merge.outputs.changed == 'true'
+        with:
+          node-version: 22
+
+      - name: Keep this deployment's settings in wrangler.jsonc
+        if: steps.merge.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          tool="$RUNNER_TEMP/keep-settings"
+          mkdir -p "$tool"
+          cp .github/scripts/keep-deploy-settings.mjs "$tool/"
+          (cd "$tool" && npm install --silent --no-save --no-package-lock jsonc-parser@3.3.1)
+          node "$tool/keep-deploy-settings.mjs" "$RUNNER_TEMP/wrangler.mine.jsonc" wrangler.jsonc
+          if ! git diff --quiet -- wrangler.jsonc; then
+            git add wrangler.jsonc
+            git commit -m "chore: keep this deployment's settings after sync"
+          fi
+
+      - name: Push
+        if: steps.merge.outputs.changed == 'true'
+        run: |
+          if ! git push origin "HEAD:${GITHUB_REF_NAME}"; then
+            echo "::error::Push failed. If the error mentions 'workflow' permission, the update changes files in .github/workflows, which the Actions token may not modify. Update by hand: git pull https://github.com/${UPSTREAM}.git ${BRANCH} && git push"
+            exit 1
+          fi
+          echo "Merged ${UPSTREAM}@${BRANCH}. Workers Builds will redeploy from this push."

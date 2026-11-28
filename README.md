@@ -57,6 +57,31 @@ Open `https://<your-worker>.workers.dev/admin` and sign in with the token.
 
 In the Cloudflare dashboard, open the Worker → **Settings → Domains & Routes → Add → Custom domain**, for example `go.example.com`. Short links take the shape `https://go.example.com/abc123`.
 
+## Updating
+
+New versions of Cubby are not applied to your deployment automatically. Your settings in the Cloudflare dashboard (see [Configuration](#configuration)) and your data are kept when you update.
+
+### If you used the Deploy button
+
+Your copy includes a workflow that does the update for you:
+
+1. In your repository on GitHub, open **Actions → Sync with upstream → Run workflow**.
+2. It merges the latest Cubby into your copy and pushes, and Workers Builds redeploys.
+
+It keeps what the Deploy button wrote into your `wrangler.jsonc` (Worker name, bucket and database names, `database_id`, routes), while taking in new settings from Cubby. If the merge can't be done automatically, the run fails without changing anything and tells you to update by hand. To update every week without clicking, uncomment the `schedule` block in `.github/workflows/sync-upstream.yml`.
+
+### By hand (or if you cloned the repository)
+
+```bash
+git remote add upstream https://github.com/spencerkuku/cubby.git   # once
+git pull upstream main
+npm install
+git push                 # Deploy button copies: Workers Builds redeploys
+npm run deploy           # local installs: deploy and apply new D1 migrations
+```
+
+If `git pull` reports a conflict in `wrangler.jsonc`, keep your own names and IDs and take the new lines from upstream.
+
 ## Configuration
 
 Everything works without configuration. To change a setting, open your Worker in the Cloudflare dashboard → **Settings → Variables and Secrets → Add** (type *Text*). These are deliberately **not** in `wrangler.jsonc`, so your values never end up in the repository, and `keep_vars` keeps them when you update to a new version.

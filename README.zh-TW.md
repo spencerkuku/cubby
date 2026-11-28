@@ -57,6 +57,31 @@ npm run deploy
 
 在 Cloudflare Dashboard 打開這個 Worker，進入 **Settings → Domains & Routes → Add → Custom domain**，加上例如 `go.example.com`。之後短網址就會是 `https://go.example.com/abc123`。
 
+## 更新到新版本
+
+Cubby 的新版本不會自動套用到你的部署。更新時，你在 Cloudflare 後台的設定（見[設定](#設定)）和所有資料都會保留。
+
+### 如果你是用一鍵部署
+
+你的 repo 裡附了一個會幫你更新的 workflow：
+
+1. 到你在 GitHub 上的 repo，打開 **Actions → Sync with upstream → Run workflow**。
+2. 它會把最新版 Cubby 合併進你的 repo 並 push，Workers Builds 就會自動重新部署。
+
+它會保留一鍵部署寫進你 `wrangler.jsonc` 的內容（Worker 名稱、bucket 和資料庫名稱、`database_id`、網域路由），同時帶入 Cubby 的新設定。如果無法自動合併，這次執行會直接失敗、不改動任何東西，並提示你改用手動更新。想每週自動更新、不用手動按的話，把 `.github/workflows/sync-upstream.yml` 裡的 `schedule` 區塊取消註解。
+
+### 手動更新（或你是用 git clone 安裝）
+
+```bash
+git remote add upstream https://github.com/spencerkuku/cubby.git   # 只需要第一次
+git pull upstream main
+npm install
+git push                 # 一鍵部署的 repo：Workers Builds 會自動重新部署
+npm run deploy           # 本機安裝：部署並套用新的 D1 migration
+```
+
+如果 `git pull` 回報 `wrangler.jsonc` 衝突，保留你自己的名稱和 ID，並採用上游新增的設定。
+
 ## 設定
 
 不做任何設定也能正常使用。要調整的話，在 Cloudflare 後台打開你的 Worker → **Settings → Variables and Secrets → Add**（類型選 *Text*）。這些變數刻意**不寫在** `wrangler.jsonc` 裡，所以你的設定不會進到 repo；而且 `keep_vars` 會讓你更新到新版本時保留這些設定。
