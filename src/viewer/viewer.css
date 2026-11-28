@@ -1,0 +1,267 @@
+:root {
+  --paper: #edf0f4;
+  --surface: #ffffff;
+  --ink: #16213b;
+  --ink-2: #4a5570;
+  --line: #d3d9e3;
+  --flare: #f2551d;
+  --danger: #c52f22;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, "PingFang TC", "Noto Sans TC", monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e1526;
+    --surface: #152039;
+    --ink: #e6eaf3;
+    --ink-2: #a9b3c9;
+    --line: #26324f;
+    --flare: #ff6a33;
+    --danger: #ff6f5e;
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.5 var(--sans);
+  min-height: 100vh;
+}
+
+.vbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.vtitle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.vtitle strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--ink-2);
+}
+
+.small {
+  font-size: 13px;
+}
+
+.vbtn {
+  flex-shrink: 0;
+  background: var(--flare);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 8px 14px;
+  border-radius: 8px;
+}
+
+.notice {
+  margin: 12px 16px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: 14px;
+}
+
+main {
+  padding: 16px;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.msg {
+  text-align: center;
+  padding: 60px 16px;
+}
+
+.msg.error {
+  color: var(--danger);
+}
+
+/* Text */
+pre.text {
+  margin: 0;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: auto;
+  font: 13px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Word: docx-preview draws white pages; keep them on a neutral backdrop. */
+.docx-host {
+  overflow-x: auto;
+}
+
+.docx-host .docx-wrapper {
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+.docx-host .docx-wrapper > section.docx {
+  margin: 0 auto 16px !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.15);
+}
+
+/* Sheets */
+.tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
+
+.tabs button {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tabs button[aria-selected="true"] {
+  color: var(--ink);
+  border-color: var(--flare);
+}
+
+.sheet {
+  overflow: auto;
+  max-height: calc(100vh - 160px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.sheet table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.sheet th,
+.sheet td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  white-space: nowrap;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheet th {
+  position: sticky;
+  left: 0;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-weight: 500;
+  text-align: right;
+}
+
+/* Slides */
+.deck {
+  display: grid;
+  gap: 20px;
+}
+
+.slide-wrap {
+  margin: 0;
+}
+
+.slide {
+  position: relative;
+  width: 100%;
+  container-type: inline-size;
+  background: #fff;
+  color: #000;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.15);
+}
+
+.slide .shape,
+.slide .pic {
+  position: absolute;
+}
+
+.slide .pic {
+  object-fit: contain;
+}
+
+.slide .tx {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0.6cqw 1cqw;
+  overflow: hidden;
+}
+
+.slide .tx p {
+  margin: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.slide .tx p.bullet::before {
+  content: "• ";
+}
+
+.slide .ptable {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+}
+
+.slide .ptable td {
+  border: 1px solid #999;
+  padding: 0.3cqw 0.6cqw;
+  vertical-align: top;
+}
+
+figcaption {
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 6px;
+}

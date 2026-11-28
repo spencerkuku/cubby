@@ -1,0 +1,349 @@
+import { useEffect, useState } from "preact/hooks";
+import type { Item, ItemStats, UpdateItemRequest } from "../../shared/types";
+import { api } from "../api";
+import { bytes, dateTime, displayUrl, relative } from "../format";
+import { t } from "../i18n";
+import { previewableKind } from "../../shared/preview";
+import { CopyButton, Icon, Qr, downloadQr, toast, useAsync } from "./ui";
+
+function toLocalInput(ms: number | null): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
+
+function Preview({ item }: { item: Item }) {
+  if (item.kind !== "file" || item.status !== "ready") return null;
+  // The owner endpoint never counts a view and works for private / protected files.
+  const src = `/api/items/${encodeURIComponent(item.slug)}/content`;
+  const type = item.contentType ?? "";
+  if (/^image\/(png|jpeg|gif|webp|avif|bmp)/.test(type)) {
+    return (
+      <div class="preview">
+        <img src={src} alt={item.filename ?? ""} loading="lazy" />
+      </div>
+    );
+  }
+  if (/^video\//.test(type)) {
+    return (
+      <div class="preview">
+        <video src={src} controls preload="metadata" />
+      </div>
+    );
+  }
+  if (/^audio\//.test(type)) {
+    return (
+      <div class="preview">
+        <audio src={src} controls preload="metadata" />
+      </div>
+    );
+  }
+  if (previewableKind(item.filename, item.contentType, item.size)) {
+    // Word / Excel / PowerPoint / text: the sandboxed viewer page, fed by the owner API.
+    const viewer = `/admin/view/${encodeURIComponent(item.slug)}`;
+    return (
+      <div class="preview doc-preview">
+        <iframe src={viewer} title={t.docPreview} loading="lazy" />
+        <a class="btn small" href={viewer} target="_blank" rel="noreferrer">
+          {t.openInNewTab}
+        </a>
+      </div>
+    );
+  }
+  return null;
+}
+
+function Stats({ slug }: { slug: string }) {
+  const { data, error } = useAsync<ItemStats>(() => api.stats(slug, 30), [slug]);
+  if (error) return <p class="error">{error}</p>;
+  if (!data) return <p class="muted">{t.loading}</p>;
+  const max = Math.max(1, ...data.daily.map((d) => d.count));
+  const w = 100 / data.daily.length;
+  return (
+    <>
+      <p style="margin:0 0 8px">
+        <strong>{data.total}</strong> <span class="muted">{t.visitsLast30}</span>
+      </p>
+      <svg class="chart" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={t.dailyVisits}>
+        {data.daily.map((d, i) => {
+          const h = d.count ? Math.max(2, (d.count / max) * 38) : 1;
+          return (
+            <rect class={d.count ? "" : "zero"} x={i * w + w * 0.15} y={40 - h} width={w * 0.7} height={h} rx="0.4">
+              <title>
+                {d.day}: {d.count}
+              </title>
+            </rect>
+          );
+        })}
+      </svg>
+      {data.total > 0 && (
+        <div class="top-lists">
+          {(
+            [
+              [t.countries, data.countries],
+              [t.referrers, data.referrers],
+              [t.devices, data.devices],
+            ] as const
+          ).map(([label, rows]) => (
+            <div>
+              <h4>{label}</h4>
+              <ol>
+                {rows.map((r) => (
+                  <li>
+                    <span>{r.value}</span>
+                    <span class="muted">{r.count}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Drawer({
+  item,
+  onClose,
+  onChange,
+  onDelete,
+}: {
+  item: Item;
+  onClose: () => void;
+  onChange: (item: Item) => void;
+  onDelete: (slug: string) => void;
+}) {
+  const [target, setTarget] = useState(item.target ?? "");
+  const [note, setNote] = useState(item.note ?? "");
+  const [maxViews, setMaxViews] = useState(item.maxViews?.toString() ?? "");
+  const [expires, setExpires] = useState(toLocalInput(item.expiresAt));
+  const [isPrivate, setPrivate] = useState(item.isPrivate);
+  const [newPassword, setNewPassword] = useState("");
+  const [removePassword, setRemovePassword] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    setTarget(item.target ?? "");
+    setNote(item.note ?? "");
+    setMaxViews(item.maxViews?.toString() ?? "");
+    setExpires(toLocalInput(item.expiresAt));
+    setPrivate(item.isPrivate);
+    setNewPassword("");
+    setRemovePassword(false);
+    setConfirmDelete(false);
+    setError(null);
+  }, [item.slug]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  async function save(e: Event) {
+    e.preventDefault();
+    const patch: UpdateItemRequest = {};
+    if (item.kind === "link" && target !== item.target) patch.target = target;
+    if (note !== (item.note ?? "")) patch.note = note || null;
+    const mv = maxViews ? Number(maxViews) : null;
+    if (mv !== item.maxViews) patch.maxViews = mv;
+    const exp = expires ? new Date(expires).getTime() : null;
+    if (exp !== item.expiresAt && toLocalInput(exp) !== toLocalInput(item.expiresAt)) patch.expiresAt = exp;
+    if (isPrivate !== item.isPrivate) patch.private = isPrivate;
+    if (removePassword) patch.password = null;
+    else if (newPassword) patch.password = newPassword;
+    if (Object.keys(patch).length === 0) return toast(t.noChanges);
+
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await api.updateItem(item.slug, patch);
+      onChange(updated);
+      setNewPassword("");
+      setRemovePassword(false);
+      toast(t.changesSaved);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    try {
+      await api.deleteItem(item.slug);
+      toast(t.deleted(item.slug));
+      onDelete(item.slug);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  const kindLabel = item.kind === "link" ? t.shortLink : item.kind === "file" ? t.kindFile : t.kindPaste;
+
+  return (
+    <>
+      <div class="scrim" onClick={onClose} />
+      <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+        <header>
+          <div>
+            <div class="muted" style="font-size:13px">{kindLabel}</div>
+            <h2 id="drawer-title">/{item.slug}</h2>
+          </div>
+          <button type="button" class="btn ghost" aria-label={t.close} onClick={onClose}>
+            <Icon name="x" />
+          </button>
+        </header>
+
+        <div class="qr-wrap">
+          <Qr value={item.url} />
+          <div style="display:grid;gap:8px;min-width:0">
+            <a class="mono" href={item.url} target="_blank" rel="noreferrer" style="overflow-wrap:anywhere">
+              {displayUrl(item.url)}
+            </a>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <CopyButton text={item.url} />
+              <button type="button" class="btn small" onClick={() => downloadQr(item.url, item.slug)}>
+                <Icon name="download" /> QR
+              </button>
+              {item.kind !== "link" && (
+                <a class="btn small" href={`/api/items/${encodeURIComponent(item.slug)}/content`}>
+                  <Icon name="download" /> {t.download}
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <section>
+          <Preview item={item} />
+          <dl class="kv" style="margin-top:14px">
+            {item.kind === "link" && (
+              <>
+                <dt>{t.goesTo}</dt>
+                <dd>
+                  <a href={item.target!} target="_blank" rel="noreferrer">
+                    {displayUrl(item.target ?? "")}
+                  </a>
+                </dd>
+              </>
+            )}
+            {item.filename && (
+              <>
+                <dt>{item.kind === "file" ? t.file : t.title}</dt>
+                <dd>{item.filename}</dd>
+              </>
+            )}
+            {item.size !== null && (
+              <>
+                <dt>{t.size}</dt>
+                <dd>
+                  {bytes(item.size)} {item.contentType && <span class="muted">{item.contentType.split(";")[0]}</span>}
+                </dd>
+              </>
+            )}
+            <dt>{t.views}</dt>
+            <dd>
+              {item.views}
+              {item.maxViews !== null && t.viewsOf(item.maxViews)}
+            </dd>
+            <dt>{t.created}</dt>
+            <dd>{dateTime(item.createdAt)}</dd>
+            {item.expiresAt && (
+              <>
+                <dt>{t.expires}</dt>
+                <dd>
+                  {dateTime(item.expiresAt)} <span class="muted">({relative(item.expiresAt)})</span>
+                </dd>
+              </>
+            )}
+            {item.inboxId && (
+              <>
+                <dt>{t.receivedVia}</dt>
+                <dd>{t.uploadLink}</dd>
+              </>
+            )}
+          </dl>
+        </section>
+
+        <section>
+          <h3>{t.visits}</h3>
+          <Stats slug={item.slug} />
+        </section>
+
+        <section>
+          <h3>{t.edit}</h3>
+          <form class="edit-grid" onSubmit={save}>
+            {item.kind === "link" && (
+              <label class="field">
+                {t.destination}
+                <input class="input" type="url" required value={target} onInput={(e) => setTarget((e.target as HTMLInputElement).value)} />
+              </label>
+            )}
+            <label class="field">
+              {t.note}
+              <input class="input" value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} />
+            </label>
+            <div class="pair">
+              <label class="field">
+                {t.viewLimit}
+                <input class="input" type="number" min="1" placeholder={t.unlimited} value={maxViews} onInput={(e) => setMaxViews((e.target as HTMLInputElement).value)} />
+              </label>
+              <label class="field">
+                {t.expires}
+                <input class="input" type="datetime-local" value={expires} onInput={(e) => setExpires((e.target as HTMLInputElement).value)} />
+              </label>
+            </div>
+            <label class="field">
+              {item.hasPassword ? t.changePassword : t.addPassword}
+              <input
+                class="input"
+                type="password"
+                autocomplete="new-password"
+                disabled={removePassword}
+                value={newPassword}
+                onInput={(e) => setNewPassword((e.target as HTMLInputElement).value)}
+              />
+            </label>
+            <div style="display:flex;gap:18px;flex-wrap:wrap">
+              {item.hasPassword && (
+                <label class="check">
+                  <input type="checkbox" checked={removePassword} onChange={(e) => setRemovePassword((e.target as HTMLInputElement).checked)} />
+                  {t.removePassword}
+                </label>
+              )}
+              <label class="check">
+                <input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate((e.target as HTMLInputElement).checked)} />
+                {t.privateLong}
+              </label>
+            </div>
+            {error && <p class="error">{error}</p>}
+            <div style="display:flex;gap:8px;justify-content:space-between;margin-top:4px">
+              <button type="submit" class="btn primary" disabled={saving}>
+                {saving ? t.saving : t.saveChanges}
+              </button>
+              {confirmDelete ? (
+                <span style="display:flex;gap:6px">
+                  <button type="button" class="btn ghost" onClick={() => setConfirmDelete(false)}>
+                    {t.keepIt}
+                  </button>
+                  <button type="button" class="btn danger" onClick={remove}>
+                    {t.deleteForGood}
+                  </button>
+                </span>
+              ) : (
+                <button type="button" class="btn danger" onClick={() => setConfirmDelete(true)}>
+                  {t.delete}
+                </button>
+              )}
+            </div>
+          </form>
+        </section>
+      </div>
+    </>
+  );
+}
