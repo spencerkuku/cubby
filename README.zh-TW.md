@@ -31,7 +31,7 @@
 
 ### 方法 A：一鍵部署
 
-點上面的 **Deploy to Cloudflare**。Cloudflare 會 fork 這個 repo，依照 `wrangler.jsonc` 裡的名稱建立 R2 bucket 和 D1 資料庫，請你設定 `ADMIN_TOKEN`，然後執行 `npm run deploy`（會一併套用 D1 migration）。之後每次 push 到你的 fork 都會自動重新部署。如果你的帳號自動建立資源失敗，請改用方法 B。
+點上面的 **Deploy to Cloudflare**。Cloudflare 會把這個 repo **複製一份到你 GitHub 帳號下的新 repo**（是複製，不是 fork），依照 `wrangler.jsonc` 裡的名稱建立 R2 bucket 和 D1 資料庫，請你設定 `ADMIN_TOKEN`，然後執行 `npm run deploy`（會一併套用 D1 migration）。之後每次 push 到你的 repo 都會自動重新部署。你的複製**不會**自動收到 Cubby 的新版本，請參考[更新到新版本](#更新到新版本)。如果你的帳號自動建立資源失敗，請改用方法 B。
 
 ### 方法 B：在自己電腦上部署
 

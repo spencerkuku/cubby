@@ -31,7 +31,7 @@ You need a Cloudflare account and Node.js 20 or later. R2 must be enabled on the
 
 ### Option A: Deploy button
 
-Click **Deploy to Cloudflare** above. Cloudflare forks the repo, provisions the R2 bucket and D1 database named in `wrangler.jsonc`, asks you for `ADMIN_TOKEN`, and runs `npm run deploy` (which applies the D1 migrations). Every push to your fork then redeploys automatically. If provisioning fails on your account, use option B.
+Click **Deploy to Cloudflare** above. Cloudflare copies this repository into a **new repository on your GitHub account** (a copy, not a fork), provisions the R2 bucket and D1 database named in `wrangler.jsonc`, asks you for `ADMIN_TOKEN`, and runs `npm run deploy` (which applies the D1 migrations). Every push to your copy then redeploys automatically. Your copy does **not** receive new versions of Cubby on its own; see [Updating](#updating). If provisioning fails on your account, use option B.
 
 ### Option B: From your machine
 
