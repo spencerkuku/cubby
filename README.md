@@ -59,14 +59,25 @@ In the Cloudflare dashboard, open the Worker → **Settings → Domains & Routes
 
 ## Configuration
 
-Set these in `vars` in `wrangler.jsonc`:
+Everything works without configuration. To change a setting, open your Worker in the Cloudflare dashboard → **Settings → Variables and Secrets → Add** (type *Text*). These are deliberately **not** in `wrangler.jsonc`, so your values never end up in the repository, and `keep_vars` keeps them when you update to a new version.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `HOME_URL` | empty | Where `/` redirects to. Empty shows a small landing page. |
-| `FILES_HOST` | empty | Serve files from a separate hostname such as `f.example.com`. See [Security](#security). |
-| `MAX_FILE_SIZE` | `5368709120` | Largest file accepted, in bytes. |
+| `HOME_URL` | empty | Where `/` redirects to, e.g. your website. Empty shows a small landing page. |
+| `FILES_HOST` | empty | Serve uploaded files from a separate hostname such as `f.example.com`. Needs your own domain on Cloudflare. See [Separate files domain](#separate-files-domain). |
+| `MAX_FILE_SIZE` | `5368709120` | Largest file accepted, in bytes (default 5 GiB). |
 | `SLUG_LENGTH` | `6` | Length of random slugs (62⁶ ≈ 56 billion combinations). |
+
+### Separate files domain
+
+Recommended if you have your own domain. Uploaded files are then served from a different origin than the dashboard, so nothing inside a file (for example a PDF opened in the browser) can ever reach your login.
+
+1. Add two custom domains to the Worker (**Settings → Domains & Routes**), for example `go.example.com` for links and the dashboard, and `f.example.com` for files.
+2. Set `FILES_HOST` to `f.example.com`.
+
+File links then look like `https://f.example.com/abc123`; old links on the main domain redirect there. The files domain serves nothing but files: no dashboard, no API.
+
+Custom domains are set in the dashboard, not in `wrangler.jsonc`. After your first update, check that they are still listed under **Domains & Routes**.
 
 Secrets: set `ADMIN_TOKEN` with `wrangler secret put ADMIN_TOKEN`. Rotating it signs out every browser and invalidates every password unlock.
 
@@ -151,7 +162,7 @@ This is a single-owner tool: you deploy it, and only you (and your API keys) can
 - **Passwords** on items are hashed with PBKDF2-SHA256 (100k iterations). Password attempts, logins, upload-link uploads and requests that use the admin token as a `Bearer` header are rate-limited per IP. Use API keys, not the admin token, for scripts.
 - **Short links** only accept `http(s)` destinations and can't point back at the shortener.
 - **View limits** are counted atomically, so two people can't both get the last view. Link-preview bots (Slack, Discord, iMessage…) don't use up views.
-- **Upload links** use 22-character random IDs. Files sent through them are always private, and uploaders can't choose slugs. An upload link with no file-count or size limit accepts files up to `MAX_FILE_SIZE` until it expires, so set limits before sharing one widely.
+- **Upload links** use 22-character random IDs. Files sent through them are always private, and uploaders can't choose slugs. New upload links default to 10 files of up to 100 MB each and a 7-day expiry. You can clear the limits, but an unlimited link accepts files up to `MAX_FILE_SIZE` from anyone who has it until it expires.
 - **The document viewer** renders untrusted files with a CSP that allows only this site's own bundled scripts, so macros or HTML inside a document can't run. Spreadsheet cells and text are inserted as text, never as HTML. Opening the viewer doesn't use up a view; loading the file does.
 - **Backups are validated on import** with the same rules as creating items, so an edited backup file can't smuggle in unsafe links.
 - `robots.txt` disallows all crawlers, and pages are marked `noindex`.

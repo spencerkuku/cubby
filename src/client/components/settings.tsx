@@ -75,7 +75,7 @@ export function SettingsPage({ config }: { config: PublicConfig }) {
           <dd>{t.largeUploadsValue(bytes(config.singleUploadMax), bytes(config.partSize))}</dd>
         </dl>
         <p style="margin-top:14px">
-          {t.changeVarsA} <code class="mono">wrangler.jsonc</code> {t.changeVarsB} <code class="mono">vars</code>
+          {t.changeVarsA} <strong>{t.changeVarsPath}</strong>
           {t.changeVarsC}{" "}
           <code class="mono">ADMIN_TOKEN</code>
           {t.period}

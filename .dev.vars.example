@@ -1,3 +1,9 @@
 # Admin password for the dashboard and API.
 # Generate one with: openssl rand -hex 32
 ADMIN_TOKEN=change-me-to-a-long-random-string
+
+# Optional settings (in production, set these in the Cloudflare dashboard; see README → Configuration).
+# HOME_URL=https://example.com
+# FILES_HOST=f.localhost
+# MAX_FILE_SIZE=5368709120
+# SLUG_LENGTH=6

@@ -243,9 +243,9 @@ const en = {
   maxFileSize: "Max file size",
   largeUploads: "Large uploads",
   largeUploadsValue: (over: string, part: string) => `Files over ${over} upload in ${part} parts`,
-  changeVarsA: "Change these in",
-  changeVarsB: "under",
-  changeVarsC: ". To sign out every browser, rotate",
+  changeVarsA: "Change these in the Cloudflare dashboard:",
+  changeVarsPath: "Worker → Settings → Variables and Secrets",
+  changeVarsC: ". They are kept when you update. To sign out every browser, rotate",
   period: ".",
 
   // Errors (shown instead of the API's English text where we recognise it)
@@ -488,9 +488,9 @@ const zhTW: Dict = {
   maxFileSize: "單檔大小上限",
   largeUploads: "大型檔案上傳",
   largeUploadsValue: (over, part) => `超過 ${over} 的檔案會以每段 ${part} 分段上傳`,
-  changeVarsA: "可在",
-  changeVarsB: "的",
-  changeVarsC: " 中修改這些設定。若要讓所有瀏覽器登出，請更換",
+  changeVarsA: "可在 Cloudflare 後台修改這些設定：",
+  changeVarsPath: "Worker → Settings → Variables and Secrets",
+  changeVarsC: "，更新版本時會保留。若要讓所有瀏覽器登出，請更換",
   period: "。",
 
   errNetwork: "網路錯誤，請檢查連線後再試一次。",

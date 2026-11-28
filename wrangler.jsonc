@@ -31,17 +31,10 @@
   // Hourly cleanup of expired / used-up items and abandoned uploads.
   "triggers": { "crons": ["17 * * * *"] },
 
-  "vars": {
-    // Optional: where "/" redirects to. Leave empty to show a small landing page.
-    "HOME_URL": "",
-    // Optional: serve files from a separate hostname (e.g. "f.example.com")
-    // for full origin isolation. Route that hostname to this Worker too.
-    "FILES_HOST": "",
-    // Maximum size of a single file in bytes (default 5 GiB).
-    "MAX_FILE_SIZE": "5368709120",
-    // Length of randomly generated slugs.
-    "SLUG_LENGTH": "6"
-  },
+  // Optional settings (HOME_URL, FILES_HOST, MAX_FILE_SIZE, SLUG_LENGTH) are not set here on
+  // purpose: each deployment sets its own in the Cloudflare dashboard (Worker → Settings →
+  // Variables and Secrets). keep_vars stops a redeploy from wiping them. See README.
+  "keep_vars": true,
 
   "observability": {
     "enabled": true,
