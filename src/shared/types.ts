@@ -9,7 +9,8 @@ export const SINGLE_UPLOAD_MAX = 90 * 1024 * 1024;
 /** Maximum size of a text paste. */
 export const PASTE_MAX = 1024 * 1024;
 
-export type ItemKind = "link" | "file" | "paste";
+/** A bundle is several files uploaded together behind one link. */
+export type ItemKind = "link" | "file" | "paste" | "bundle";
 export type ApiKeyScope = "upload" | "full";
 
 export interface Item {
@@ -32,6 +33,10 @@ export interface Item {
   expiresAt: number | null;
   createdAt: number;
   updatedAt: number;
+  /** Bundles only: how many files it holds. */
+  fileCount?: number;
+  /** Bundles only, on the single-item endpoint: its files (each `url` is under the bundle's). */
+  files?: Item[];
 }
 
 /** Options accepted when creating any item. */
@@ -67,7 +72,12 @@ export interface UpdateItemRequest {
   private?: boolean;
 }
 
-export interface StartUploadRequest extends CreateOptions {
+/** Upload options: a file sent with `bundle` joins that pending bundle and ignores its own options. */
+export interface UploadOptions extends CreateOptions {
+  bundle?: string;
+}
+
+export interface StartUploadRequest extends UploadOptions {
   filename: string;
   contentType?: string;
   size: number;
@@ -163,7 +173,7 @@ export interface ExportFile {
   app: string;
   version: 1;
   exportedAt: number;
-  items: (Item & { content?: string; passwordHash?: string | null })[];
+  items: (Item & { content?: string; passwordHash?: string | null; bundleSlug?: string | null })[];
 }
 
 export interface ImportResult {

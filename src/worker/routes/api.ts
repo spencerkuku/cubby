@@ -6,6 +6,7 @@ import {
   type ApiKey,
   type CreateInboxRequest,
   type CreateLinkRequest,
+  type CreateOptions,
   type CreatePasteRequest,
   type CreatedApiKey,
   type ExportFile,
@@ -21,6 +22,8 @@ import { bases, filesHost, maxFileSize, publicConfig } from "../lib/config";
 import { randomString, safeEqual, sha256Hex } from "../lib/crypto";
 import { HttpError, badRequest, jsonBody as parseJson } from "../lib/errors";
 import {
+  bundleFiles,
+  getItem,
   insertItem,
   parseExpiresAt,
   parseExpiresIn,
@@ -160,7 +163,54 @@ api.post("/pastes", requireAuth("upload"), async (c) => {
   return c.json(toItem({ ...row, status: "ready" }, c.env, c.req.url), 201);
 });
 
+// A bundle: create it (pending), upload each file with `bundle=<slug>`, then complete it.
+api.post("/bundles", requireAuth("upload"), async (c) => {
+  const opts = await resolveOptions(await jsonBody<CreateOptions>(c));
+  const row = await insertItem(c.env, opts.customSlug, {
+    kind: "bundle",
+    status: "pending",
+    target: null,
+    upload_id: null,
+    filename: null,
+    content_type: null,
+    size: 0,
+    language: null,
+    note: opts.note,
+    password_hash: opts.password_hash,
+    max_views: opts.max_views,
+    is_private: opts.is_private,
+    inbox_id: null,
+    expires_at: opts.expires_at,
+  });
+  return c.json({ ...toItem(row, c.env, c.req.url), fileCount: 0 }, 201);
+});
+
+api.post("/bundles/:slug/complete", requireAuth("upload"), async (c) => {
+  const row = await getItem(c.env, c.req.param("slug"));
+  if (!row || row.kind !== "bundle" || row.status !== "pending") throw new HttpError(404, "Bundle not found.");
+  const all = await bundleFiles(c.env, row.slug, false);
+  // Uploads that never finished (cancelled or failed) are dropped.
+  for (const file of all) if (file.status !== "ready") await purgeItem(c.env, file);
+  const files = all.filter((f) => f.status === "ready");
+  if (files.length === 0) {
+    await purgeItem(c.env, row);
+    throw badRequest("No files were uploaded to this bundle.");
+  }
+  const size = files.reduce((sum, f) => sum + (f.size ?? 0), 0);
+  const now = Date.now();
+  await c.env.DB.prepare("UPDATE items SET status = 'ready', size = ?2, updated_at = ?3 WHERE slug = ?1").bind(row.slug, size, now).run();
+  const item = toItem({ ...row, status: "ready", size, updated_at: now }, c.env, c.req.url);
+  return c.json({ ...item, fileCount: files.length, files: files.map((f) => toItem(f, c.env, c.req.url)) });
+});
+
 // --- Manage (full scope) --------------------------------------------------
+
+type ListRow = ItemRow & { file_count?: number };
+
+function listItem(row: ListRow, c: Context<AppEnv>) {
+  const item = toItem(row, c.env, c.req.url);
+  return row.kind === "bundle" ? { ...item, fileCount: row.file_count ?? 0 } : item;
+}
 
 api.get("/items", requireAuth("full"), async (c) => {
   const kind = c.req.query("kind");
@@ -168,9 +218,11 @@ api.get("/items", requireAuth("full"), async (c) => {
   const before = Number(c.req.query("before")) || Number.MAX_SAFE_INTEGER;
   const limit = Math.min(Math.max(Number(c.req.query("limit")) || 50, 1), 200);
 
-  const where = ["created_at < ?1"];
+  // A bundle's files are listed as part of the bundle, not on their own.
+  const where = ["created_at < ?1", "bundle_slug IS NULL"];
   const params: (string | number)[] = [before];
-  if (kind === "link" || kind === "file" || kind === "paste") {
+  if (kind === "file") where.push("kind IN ('file', 'bundle')");
+  else if (kind === "link" || kind === "paste" || kind === "bundle") {
     params.push(kind);
     where.push(`kind = ?${params.length}`);
   }
@@ -178,29 +230,39 @@ api.get("/items", requireAuth("full"), async (c) => {
   if (q) {
     params.push(`%${q.replace(/[%_\\]/g, "\\$&")}%`);
     const n = params.length;
-    where.push(`(slug LIKE ?${n} ESCAPE '\\' OR target LIKE ?${n} ESCAPE '\\' OR filename LIKE ?${n} ESCAPE '\\' OR note LIKE ?${n} ESCAPE '\\')`);
+    // A bundle also matches by the names of its files.
+    where.push(
+      `(slug LIKE ?${n} ESCAPE '\\' OR target LIKE ?${n} ESCAPE '\\' OR filename LIKE ?${n} ESCAPE '\\' OR note LIKE ?${n} ESCAPE '\\'` +
+        ` OR EXISTS (SELECT 1 FROM items f WHERE f.bundle_slug = items.slug AND f.filename LIKE ?${n} ESCAPE '\\'))`,
+    );
   }
   params.push(limit + 1);
   const { results } = await c.env.DB.prepare(
-    `SELECT * FROM items WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT ?${params.length}`,
+    `SELECT *, (SELECT COUNT(*) FROM items f WHERE f.bundle_slug = items.slug AND f.status = 'ready') AS file_count
+     FROM items WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT ?${params.length}`,
   )
     .bind(...params)
-    .all<ItemRow>();
+    .all<ListRow>();
 
   const page = results.slice(0, limit);
   const res: ItemList = {
-    items: page.map((r) => toItem(r, c.env, c.req.url)),
+    items: page.map((r) => listItem(r, c)),
     next: results.length > limit ? page[page.length - 1]!.created_at : null,
   };
   return c.json(res);
 });
 
 api.get("/items/:slug", requireAuth("full"), async (c) => {
-  return c.json(toItem(await requireItem(c.env, c.req.param("slug")), c.env, c.req.url));
+  const row = await requireItem(c.env, c.req.param("slug"));
+  const item = toItem(row, c.env, c.req.url);
+  if (row.kind !== "bundle") return c.json(item);
+  const files = await bundleFiles(c.env, row.slug);
+  return c.json({ ...item, fileCount: files.length, files: files.map((f) => toItem(f, c.env, c.req.url)) });
 });
 
 api.patch("/items/:slug", requireAuth("full"), async (c) => {
   const row = await requireItem(c.env, c.req.param("slug"));
+  if (row.bundle_slug) throw badRequest("Files in a bundle use the bundle's settings; edit the bundle instead.");
   const body = await jsonBody<UpdateItemRequest>(c);
   const sets: string[] = [];
   const params: (string | number | null)[] = [];
@@ -225,7 +287,7 @@ api.patch("/items/:slug", requireAuth("full"), async (c) => {
   const updated = await c.env.DB.prepare(`UPDATE items SET ${sets.join(", ")} WHERE slug = ?${params.length} RETURNING *`)
     .bind(...params)
     .first<ItemRow>();
-  return c.json(toItem(updated!, c.env, c.req.url));
+  return c.json(listItem({ ...updated!, file_count: row.kind === "bundle" ? (await bundleFiles(c.env, row.slug)).length : undefined }, c));
 });
 
 api.delete("/items/:slug", requireAuth("full"), async (c) => {
@@ -374,7 +436,7 @@ api.get("/export", requireAuth("admin"), async (c) => {
   const { results } = await c.env.DB.prepare("SELECT * FROM items WHERE status = 'ready' ORDER BY created_at").all<ItemRow>();
   const items: ExportFile["items"] = [];
   for (const row of results) {
-    const entry: ExportFile["items"][number] = { ...toItem(row, c.env, c.req.url), passwordHash: row.password_hash };
+    const entry: ExportFile["items"][number] = { ...toItem(row, c.env, c.req.url), passwordHash: row.password_hash, bundleSlug: row.bundle_slug };
     if (row.kind === "paste" && row.r2_key) {
       const obj = await c.env.BUCKET.get(row.r2_key);
       if (obj) entry.content = await obj.text();
@@ -399,6 +461,13 @@ api.post("/import", requireAuth("admin"), async (c) => {
 
     // Run the same validation as the create endpoints; a backup file is untrusted input.
     let target: string | null = null;
+    // A bundle's file is only ever restored inside its bundle (never as a standalone, unprotected file).
+    let bundleSlug: string | null = null;
+    if (it.bundleSlug !== undefined && it.bundleSlug !== null) {
+      const parent = it.kind === "file" ? await getItem(c.env, String(it.bundleSlug)) : null;
+      if (!parent || parent.kind !== "bundle") { skip("its bundle is missing"); continue; }
+      bundleSlug = parent.slug;
+    }
     let fields: { note: string | null; maxViews: number | null; expiresAt: number | null };
     try {
       fields = {
@@ -418,7 +487,7 @@ api.post("/import", requireAuth("admin"), async (c) => {
     } else if (it.kind === "paste") {
       if (typeof it.content !== "string" || !it.content) { skip("missing paste content"); continue; }
       if (new TextEncoder().encode(it.content).byteLength > PASTE_MAX) { skip("paste is too large"); continue; }
-    } else { skip("unknown kind"); continue; }
+    } else if (it.kind !== "bundle") { skip("unknown kind"); continue; }
 
     let passwordHash: string | null = null;
     if (it.passwordHash !== undefined && it.passwordHash !== null) {
@@ -439,13 +508,13 @@ api.post("/import", requireAuth("admin"), async (c) => {
     const createdAt = Number.isInteger(it.createdAt) && it.createdAt > 0 && it.createdAt <= now ? it.createdAt : now;
     const res = await c.env.DB.prepare(
       `INSERT INTO items (slug, kind, status, target, r2_key, filename, content_type, size, language, note, password_hash,
-         max_views, views, is_private, expires_at, created_at, updated_at)
-       VALUES (?1, ?2, 'ready', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+         max_views, views, is_private, expires_at, created_at, updated_at, bundle_slug)
+       VALUES (?1, ?2, 'ready', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
        ON CONFLICT (slug) DO NOTHING`,
     )
       .bind(
         slug, it.kind, target, r2Key, filename, contentType, size, language, fields.note, passwordHash, fields.maxViews, views,
-        it.isPrivate === true ? 1 : 0, fields.expiresAt, createdAt, now,
+        it.isPrivate === true ? 1 : 0, fields.expiresAt, createdAt, now, bundleSlug,
       )
       .run();
     if (res.meta.changes !== 1) { skip("slug already exists"); continue; }

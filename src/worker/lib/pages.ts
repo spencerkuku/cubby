@@ -29,6 +29,10 @@ const EN = {
   copied: "Copied",
   raw: "Raw",
   burned: "This paste was set to disappear after viewing. It has now been deleted — copy it if you need it.",
+  bundleTitle: (n: number) => (n === 1 ? "1 file" : `${n} files`),
+  download: "Download",
+  downloadAll: "Download all",
+  bundleLastView: "This link was set to disappear after viewing. Download the files now: they will be deleted within the hour.",
 };
 
 const ZH: typeof EN = {
@@ -53,6 +57,10 @@ const ZH: typeof EN = {
   copied: "已複製",
   raw: "純文字",
   burned: "這則文字設定為看過即刪除，現在已經刪除了。如有需要請先複製保存。",
+  bundleTitle: (n: number) => `${n} 個檔案`,
+  download: "下載",
+  downloadAll: "全部下載",
+  bundleLastView: "這個連結設定為看過即刪除，請現在下載檔案：一小時內就會被刪除。",
 };
 
 export const pageText = (lang: PageLang) => (lang === "zh-TW" ? ZH : EN);
@@ -215,6 +223,81 @@ export function pastePage(p: { slug: string; title: string; content: string; lan
     });
   </script>`;
   return layout(p.title, body, { head, nonce: p.nonce, lang: p.lang });
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
+
+/** Allows only this page's own inline script (the "download all" button). */
+export const BUNDLE_CSP = (nonce: string) =>
+  `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;
+
+export function bundlePage(p: { slug: string; files: { slug: string; filename: string; size: number }[]; nonce: string; lastView: boolean; lang?: PageLang }) {
+  const s = pageText(p.lang ?? "en");
+  const total = p.files.reduce((sum, f) => sum + f.size, 0);
+  const base = slugPath(p.slug);
+  const head = html`<style nonce="${p.nonce}">
+    main{place-items:start center}
+    .bar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap}
+    .bar h1{margin:0;font-size:17px}
+    .bar p{margin:0;font-size:13px}
+    ul{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+    li{display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+    li:first-child{border-top:0}
+    .name{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--fg)}
+    .size{color:var(--muted);font:12px var(--mono);white-space:nowrap}
+    li .btn{padding:6px 11px;font-size:13px}
+    .notice{font-size:13px;color:var(--danger);margin:0 0 12px}
+  </style>`;
+  const body = html`<main>
+    <div class="card wide">
+      <span class="mark">${APP_NAME}</span>
+      <div class="bar">
+        <div>
+          <h1>${s.bundleTitle(p.files.length)}</h1>
+          <p>${formatBytes(total)}</p>
+        </div>
+        ${p.files.length > 1 ? html`<button type="button" id="all">${s.downloadAll}</button>` : ""}
+      </div>
+      ${p.lastView ? html`<p class="notice">${s.bundleLastView}</p>` : ""}
+      <ul>
+        ${p.files.map(
+          (f) => html`<li>
+            <a class="name" href="${base}${slugPath(f.slug)}" target="_blank" rel="noreferrer">${f.filename}</a>
+            <span class="size">${formatBytes(f.size)}</span>
+            <a class="btn ghost" href="${base}${slugPath(f.slug)}?download" data-download>${s.download}</a>
+          </li>`,
+        )}
+      </ul>
+    </div>
+  </main>
+  <script nonce="${p.nonce}">
+    const all = document.getElementById("all");
+    if (all) all.addEventListener("click", async () => {
+      all.disabled = true;
+      for (const a of document.querySelectorAll("a[data-download]")) {
+        const link = document.createElement("a");
+        link.href = a.href;
+        link.download = "";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        // Browsers drop downloads started too close together.
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      all.disabled = false;
+    });
+  </script>`;
+  return layout(s.bundleTitle(p.files.length), body, { head, nonce: p.nonce, lang: p.lang });
 }
 
 /**

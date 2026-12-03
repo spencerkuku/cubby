@@ -4,9 +4,9 @@ import type { AppEnv } from "../app-env";
 import { cookieSecret, rateLimit } from "../lib/auth";
 import { filesHost } from "../lib/config";
 import { randomString, sign, verifyPassword, verifySignature } from "../lib/crypto";
-import { consumeView, getItem, isExhausted, isExpired, purgeItem, type ItemRow } from "../lib/items";
+import { bundleFiles, consumeView, getItem, isExhausted, isExpired, isFileLike, purgeItem, type ItemRow } from "../lib/items";
 import { contentDisposition, isInlineSafe } from "../lib/mime";
-import { PAGE_CSP, PASTE_CSP, botPage, messagePage, pageText, passwordPage, pastePage, pickLang } from "../lib/pages";
+import { BUNDLE_CSP, PAGE_CSP, PASTE_CSP, botPage, bundlePage, messagePage, pageText, passwordPage, pastePage, pickLang } from "../lib/pages";
 import { SLUG_PATTERN, normalizeSlug, slugPath } from "../lib/slug";
 import { isPreviewBot, recordVisit } from "../lib/stats";
 import { serveViewer } from "../lib/viewer";
@@ -16,6 +16,12 @@ export const publicRoutes = new Hono<AppEnv>();
 
 const UNLOCK_COOKIE = "cubby_unlock";
 const UNLOCK_TTL_SECONDS = 12 * 3600;
+/**
+ * A view-limited bundle counts one view per page load. The page hands the visitor a grant
+ * (a signed cookie) to download its files for this long, even if that view was the last one.
+ */
+const GRANT_COOKIE = "cubby_grant";
+const GRANT_TTL_SECONDS = 3600;
 
 function page(c: Context<AppEnv>, status: number, render: (nonce: string) => unknown, formAnywhere = false) {
   const nonce = randomString(16);
@@ -53,12 +59,33 @@ async function isUnlocked(c: Context<AppEnv>, row: ItemRow): Promise<boolean> {
   return verifySignature(cookieSecret(c.env), `unlock:${row.slug}:${exp}:${row.password_hash}`, sig);
 }
 
-/** Look up a slug and apply every visibility rule. Returns a response if the item can't be shown. */
-async function loadVisible(c: Context<AppEnv>, slug: string): Promise<ItemRow | Response> {
+async function grantSignature(env: Env, slug: string, exp: number) {
+  return sign(cookieSecret(env), `grant:${slug}:${exp}`);
+}
+
+async function hasGrant(c: Context<AppEnv>, slug: string): Promise<boolean> {
+  const value = getCookie(c, GRANT_COOKIE);
+  if (!value) return false;
+  const [expStr, sig] = value.split(".");
+  const exp = Number(expStr);
+  if (!sig || !Number.isFinite(exp) || exp < Date.now()) return false;
+  return verifySignature(cookieSecret(c.env), `grant:${slug}:${exp}`, sig);
+}
+
+/**
+ * Look up a slug and apply every visibility rule. Returns a response if the item can't be shown.
+ * `bundleFile`: the request is for a file inside a bundle, which a used-up bundle still serves
+ * to visitors holding a grant (checked by the caller).
+ */
+async function loadVisible(c: Context<AppEnv>, slug: string, bundleFile = false): Promise<ItemRow | Response> {
   if (!SLUG_PATTERN.test(normalizeSlug(slug))) return notFound(c);
   const row = await getItem(c.env, slug);
-  if (!row || row.status !== "ready" || row.is_private) return notFound(c);
-  if (isExpired(row) || isExhausted(row)) {
+  // A bundle's files have no link of their own: only /<bundle>/<file>, behind the bundle's rules.
+  if (!row || row.status !== "ready" || row.is_private || row.bundle_slug) return notFound(c);
+  if (row.kind === "bundle" && !isExpired(row) && isExhausted(row)) {
+    // Kept until its grant period runs out (it then expires); the cron job removes it.
+    if (!bundleFile) return gone(c);
+  } else if (isExpired(row) || isExhausted(row)) {
     c.executionCtx.waitUntil(purgeItem(c.env, row));
     return gone(c);
   }
@@ -67,13 +94,13 @@ async function loadVisible(c: Context<AppEnv>, slug: string): Promise<ItemRow | 
   const fh = filesHost(c.env);
   if (fh) {
     const host = new URL(c.req.url).hostname.toLowerCase();
-    if (row.kind === "file" && host !== fh) {
+    if (isFileLike(row.kind) && host !== fh) {
       const to = new URL(c.req.url);
       to.hostname = fh;
       to.port = "";
       return c.redirect(to.toString(), 302);
     }
-    if (row.kind !== "file" && host === fh) return notFound(c);
+    if (!isFileLike(row.kind) && host === fh) return notFound(c);
   }
   return row;
 }
@@ -104,9 +131,16 @@ publicRoutes.post("/:slug/unlock", async (c) => {
 async function handleVisit(c: Context<AppEnv>) {
   const slug = normalizeSlug(c.req.param("slug")!);
   const rest = c.req.param("rest");
-  const loaded = await loadVisible(c, slug);
+  const loaded = await loadVisible(c, slug, Boolean(rest));
   if (loaded instanceof Response) return loaded;
   let row = loaded;
+
+  if (row.kind === "bundle") {
+    if (row.password_hash && !(await isUnlocked(c, row))) {
+      return page(c, 200, (n) => passwordPage(slug, false, n, langOf(c)), true);
+    }
+    return rest ? serveBundleFile(c, row, rest) : serveBundlePage(c, row);
+  }
 
   if (row.kind === "link" && rest) return notFound(c);
   if (row.kind === "paste" && rest && rest !== "raw") return notFound(c);
@@ -158,6 +192,64 @@ async function handleVisit(c: Context<AppEnv>) {
 
   if (row.kind === "paste") return servePaste(c, row, rest === "raw", lastView);
   return serveFile(c, row, lastView, privateCache);
+}
+
+/** The bundle's page: lists its files. Each load counts one view. */
+async function serveBundlePage(c: Context<AppEnv>, row: ItemRow) {
+  const limited = row.max_views !== null;
+  if (limited && (c.req.method !== "GET" || isPreviewBot(c.req.header("user-agent")))) {
+    return page(c, 200, (n) => botPage(n, langOf(c)));
+  }
+  let lastView = false;
+  if (c.req.method === "GET") {
+    if (limited) {
+      const updated = await consumeView(c.env, row.slug);
+      if (!updated) return gone(c);
+      lastView = isExhausted(updated);
+      if (lastView) {
+        // Leave the files up long enough for this visitor to download them, then let it expire.
+        const until = Date.now() + GRANT_TTL_SECONDS * 1000;
+        await c.env.DB.prepare("UPDATE items SET expires_at = MIN(COALESCE(expires_at, ?2), ?2) WHERE slug = ?1").bind(row.slug, until).run();
+      }
+      const exp = Date.now() + GRANT_TTL_SECONDS * 1000;
+      setCookie(c, GRANT_COOKIE, `${exp}.${await grantSignature(c.env, row.slug, exp)}`, {
+        httpOnly: true,
+        secure: true,
+        sameSite: "Lax",
+        path: slugPath(row.slug),
+        maxAge: GRANT_TTL_SECONDS,
+      });
+    } else {
+      c.executionCtx.waitUntil(consumeView(c.env, row.slug));
+    }
+    c.executionCtx.waitUntil(recordVisit(c.env, c.req.raw, row.slug));
+  }
+  const files = await bundleFiles(c.env, row.slug);
+  const nonce = randomString(16);
+  c.header("Content-Security-Policy", BUNDLE_CSP(nonce));
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  const list = files.map((f) => ({ slug: f.slug, filename: f.filename || f.slug, size: f.size ?? 0 }));
+  return c.html(bundlePage({ slug: row.slug, files: list, nonce, lastView, lang: langOf(c) }) as unknown as string);
+}
+
+/** A file inside a bundle: /<bundle>/<file>[/anything]. Downloads don't count extra views. */
+async function serveBundleFile(c: Context<AppEnv>, bundle: ItemRow, rest: string) {
+  const [fileSlug, ...more] = rest.split("/");
+  const file = fileSlug ? await getItem(c.env, fileSlug) : null;
+  if (!file || file.bundle_slug !== bundle.slug || file.status !== "ready") return notFound(c);
+
+  // A view-limited bundle's files are only for visitors who opened its page (and used a view).
+  if (bundle.max_views !== null && !(await hasGrant(c, bundle.slug))) {
+    if (isExhausted(bundle)) return gone(c);
+    return c.redirect(slugPath(bundle.slug), 303);
+  }
+  if (more.length === 0 && wantsViewer(c) && previewableKind(file.filename, file.content_type, file.size)) {
+    return serveViewer(c.env, c.req.url);
+  }
+  const privateCache = bundle.max_views !== null || bundle.password_hash !== null || bundle.expires_at !== null;
+  return serveFile(c, file, false, privateCache);
 }
 
 publicRoutes.get("/:slug", handleVisit);

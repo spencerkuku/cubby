@@ -8,7 +8,9 @@ const STATS_RETENTION_DAYS = 180;
 export async function runCleanup(env: Env, now = Date.now()): Promise<{ items: number; pending: number }> {
   const { results: dead } = await env.DB.prepare(
     `SELECT slug, r2_key, upload_id, status FROM items
-     WHERE status = 'ready' AND ((expires_at IS NOT NULL AND expires_at <= ?1) OR (max_views IS NOT NULL AND views >= max_views))
+     WHERE status = 'ready' AND ((expires_at IS NOT NULL AND expires_at <= ?1)
+       -- A used-up bundle is given an expiry instead, so its last visitor can still download it.
+       OR (max_views IS NOT NULL AND views >= max_views AND (kind != 'bundle' OR expires_at IS NULL)))
      LIMIT ?2`,
   )
     .bind(now, BATCH)
