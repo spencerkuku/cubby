@@ -41,6 +41,11 @@ export function isInlineSafe(contentType: string): boolean {
   );
 }
 
+export const isPdf = (contentType: string) => contentType.split(";")[0]!.trim().toLowerCase() === "application/pdf";
+
+/** Chrome's PDF viewer refuses to load in a sandboxed document, so PDFs get this non-sandbox policy. */
+export const PDF_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; object-src 'self'";
+
 /** RFC 6266 / 5987 Content-Disposition with a UTF-8 filename. */
 export function contentDisposition(type: "inline" | "attachment", filename: string): string {
   const fallback = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");

@@ -13,6 +13,8 @@ function toLocalInput(ms: number | null): string {
   return d.toISOString().slice(0, 16);
 }
 
+const isPdf = (contentType: string) => contentType.split(";")[0]!.trim().toLowerCase() === "application/pdf";
+
 function Preview({ item }: { item: Item }) {
   if (item.kind !== "file" || item.status !== "ready") return null;
   // The owner endpoint never counts a view and works for private / protected files.
@@ -39,12 +41,24 @@ function Preview({ item }: { item: Item }) {
       </div>
     );
   }
+  if (isPdf(type)) {
+    // The browser's own PDF viewer; the owner API serves PDFs (and only PDFs) inline on request.
+    const pdf = `${src}?inline`;
+    return (
+      <div class="preview doc-preview">
+        <iframe src={pdf} title={t.docPreview} loading="lazy" />
+        <a class="btn small" href={pdf} target="_blank" rel="noreferrer">
+          {t.openInNewTab}
+        </a>
+      </div>
+    );
+  }
   if (previewableKind(item.filename, item.contentType, item.size)) {
     // Word / Excel / PowerPoint / text: the sandboxed viewer page, fed by the owner API.
     const viewer = `/admin/view/${encodeURIComponent(item.slug)}`;
     return (
       <div class="preview doc-preview">
-        <iframe src={viewer} title={t.docPreview} loading="lazy" />
+        <iframe src={viewer} title={t.docPreview} loading="lazy" allow="fullscreen" />
         <a class="btn small" href={viewer} target="_blank" rel="noreferrer">
           {t.openInNewTab}
         </a>
@@ -60,14 +74,18 @@ function BundleFiles({ files }: { files: Item[] }) {
     <ul class="bundle-files">
       {files.map((f) => {
         const content = `/api/items/${encodeURIComponent(f.slug)}/content`;
-        const viewable = previewableKind(f.filename, f.contentType, f.size);
+        const viewable = isPdf(f.contentType ?? "")
+          ? `${content}?inline`
+          : previewableKind(f.filename, f.contentType, f.size)
+            ? `/admin/view/${encodeURIComponent(f.slug)}`
+            : null;
         return (
           <li>
             <Icon name="file" size={14} />
             <span class="bundle-name">{f.filename ?? f.slug}</span>
             <span class="muted">{bytes(f.size)}</span>
             {viewable && (
-              <a class="btn small ghost" href={`/admin/view/${encodeURIComponent(f.slug)}`} target="_blank" rel="noreferrer" aria-label={`${t.openInNewTab}: ${f.filename ?? f.slug}`}>
+              <a class="btn small ghost" href={viewable} target="_blank" rel="noreferrer" aria-label={`${t.openInNewTab}: ${f.filename ?? f.slug}`}>
                 <Icon name="eye" size={14} />
               </a>
             )}
