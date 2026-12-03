@@ -37,7 +37,7 @@ import {
   toItem,
   type ItemRow,
 } from "../lib/items";
-import { contentDisposition, contentTypeFor, sanitizeFilename } from "../lib/mime";
+import { PDF_CSP, contentDisposition, contentTypeFor, isPdf, sanitizeFilename } from "../lib/mime";
 import { isValidSlug, normalizeSlug } from "../lib/slug";
 import { getStats } from "../lib/stats";
 import { uploadRoutes } from "./uploads";
@@ -307,12 +307,16 @@ api.get("/items/:slug/content", requireAuth("full"), async (c) => {
   if (!row.r2_key || row.status !== "ready") throw new HttpError(404, "This item has no stored content.");
   const obj = await c.env.BUCKET.get(row.r2_key);
   if (!obj) throw new HttpError(404, "Stored object is missing.");
+  const contentType = row.content_type ?? "application/octet-stream";
+  // `?inline` lets the dashboard show a PDF in the browser's viewer. Only PDFs: anything else
+  // (HTML, SVG...) would run on the dashboard's origin, so it is always a sandboxed download.
+  const inline = c.req.query("inline") !== undefined && isPdf(contentType);
   return new Response(obj.body, {
     headers: {
-      "Content-Type": row.content_type ?? "application/octet-stream",
+      "Content-Type": contentType,
       "Content-Length": String(obj.size),
-      "Content-Disposition": contentDisposition("attachment", row.filename ?? `${row.slug}.txt`),
-      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", row.filename ?? `${row.slug}.txt`),
+      "Content-Security-Policy": inline ? PDF_CSP : "default-src 'none'; sandbox",
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, no-store",
     },

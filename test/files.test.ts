@@ -52,6 +52,33 @@ describe("single upload", () => {
     expect((await call(`/${svg.slug}`, { token: null })).headers.get("content-disposition")).toMatch(/^attachment/);
   });
 
+  it("ignores the form content type curl sends by default", async () => {
+    const item = await json(upload("report.pdf", "%PDF-1.4", { type: "application/x-www-form-urlencoded" }));
+    expect(item.contentType).toBe("application/pdf");
+  });
+
+  it("lets the owner view a PDF inline, but nothing else", async () => {
+    const pdf = await json(upload("doc.pdf", "%PDF-1.4\n%%EOF"));
+    const inline = await call(`/api/items/${pdf.slug}/content?inline`);
+    expect(inline.status).toBe(200);
+    expect(inline.headers.get("content-disposition")).toMatch(/^inline; filename="doc.pdf"/);
+    expect(inline.headers.get("content-security-policy")).not.toContain("sandbox");
+    // Without the flag it stays a sandboxed download.
+    const plain = await call(`/api/items/${pdf.slug}/content`);
+    expect(plain.headers.get("content-disposition")).toMatch(/^attachment/);
+    expect(plain.headers.get("content-security-policy")).toContain("sandbox");
+
+    for (const [name, data, type] of [
+      ["evil.html", "<script>alert(1)</script>", "text/html"],
+      ["x.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml"],
+    ]) {
+      const item = await json(upload(name!, data!, { type }));
+      const res = await call(`/api/items/${item.slug}/content?inline`);
+      expect(res.headers.get("content-disposition")).toMatch(/^attachment/);
+      expect(res.headers.get("content-security-policy")).toContain("sandbox");
+    }
+  });
+
   it("guesses the content type from the extension and handles unicode names", async () => {
     const item = await json(upload("報告 2026.pdf", "%PDF-1.4"));
     expect(item.contentType).toBe("application/pdf");

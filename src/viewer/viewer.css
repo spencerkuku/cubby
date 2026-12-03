@@ -89,6 +89,16 @@ body {
   border-radius: 8px;
 }
 
+.vbtn.secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+
 .notice {
   margin: 12px 16px 0;
   padding: 10px 12px;
@@ -264,4 +274,89 @@ figcaption {
   font-size: 12px;
   color: var(--ink-2);
   margin-top: 6px;
+}
+
+/* Slideshow: one slide at a time, fitted to the screen. */
+body.presenting {
+  overflow: hidden;
+}
+
+body.presenting .deck {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  cursor: pointer;
+  user-select: none;
+}
+
+body.presenting .slide-wrap {
+  display: none;
+}
+
+body.presenting .slide-wrap.current {
+  display: block;
+  width: min(100vw, calc(100dvh * var(--ratio, 1.7778)));
+}
+
+body.presenting .slide {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+body.presenting figcaption {
+  display: none;
+}
+
+.show-bar {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 101;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 13px;
+  opacity: 0.35;
+  transition: opacity 0.2s;
+}
+
+.show-bar:hover,
+.show-bar:focus-within {
+  opacity: 1;
+}
+
+.show-bar button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  min-width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.show-bar button:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.show-bar span {
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: none) {
+  .show-bar {
+    opacity: 1;
+  }
 }
