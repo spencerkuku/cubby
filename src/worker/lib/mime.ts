@@ -16,7 +16,9 @@ const TYPES: Record<string, string> = {
 /** Pick a content type: the client's if specific, otherwise guess from the extension. */
 export function contentTypeFor(filename: string, given?: string | null): string {
   const clean = given?.split(";")[0]?.trim().toLowerCase();
-  if (clean && clean !== "application/octet-stream" && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(clean)) {
+  // Form types are what tools like `curl --data-binary` send by default, not the file's real type.
+  const generic = !clean || clean === "application/octet-stream" || clean === "application/x-www-form-urlencoded" || clean === "multipart/form-data";
+  if (clean && !generic && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(clean)) {
     return clean.startsWith("text/") ? `${clean}; charset=utf-8` : clean;
   }
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";

@@ -52,6 +52,11 @@ describe("single upload", () => {
     expect((await call(`/${svg.slug}`, { token: null })).headers.get("content-disposition")).toMatch(/^attachment/);
   });
 
+  it("ignores the form content type curl sends by default", async () => {
+    const item = await json(upload("report.pdf", "%PDF-1.4", { type: "application/x-www-form-urlencoded" }));
+    expect(item.contentType).toBe("application/pdf");
+  });
+
   it("guesses the content type from the extension and handles unicode names", async () => {
     const item = await json(upload("報告 2026.pdf", "%PDF-1.4"));
     expect(item.contentType).toBe("application/pdf");
