@@ -102,6 +102,11 @@ const PATHS: Record<string, ComponentChildren> = {
       <path d="M14 3v5h5" />
     </>
   ),
+  bundle: (
+    <>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </>
+  ),
   paste: (
     <>
       <path d="M8 9l-3 3 3 3" />
@@ -186,9 +191,13 @@ export function Icon({ name, size = 16 }: { name: keyof typeof PATHS | string; s
   );
 }
 
+export function kindLabel(kind: ItemKind): string {
+  return kind === "link" ? t.kindLink : kind === "file" ? t.kindFile : kind === "bundle" ? t.kindBundle : t.kindPaste;
+}
+
 export function KindIcon({ kind }: { kind: ItemKind }) {
   return (
-    <span class={`kind-icon ${kind}`} title={kind === "link" ? t.kindLink : kind === "file" ? t.kindFile : t.kindPaste}>
+    <span class={`kind-icon ${kind}`} title={kindLabel(kind)}>
       <Icon name={kind} />
     </span>
   );
