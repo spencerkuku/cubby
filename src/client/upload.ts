@@ -1,4 +1,4 @@
-import type { CreateOptions, Item, StartUploadResponse, UploadedPart } from "../shared/types";
+import type { Item, StartUploadResponse, UploadOptions, UploadedPart } from "../shared/types";
 import { ApiError, request } from "./api";
 
 export interface UploadTarget {
@@ -34,8 +34,9 @@ function put(url: string, data: Blob, headers: Record<string, string>, onProgres
   });
 }
 
-function optionsQuery(opts: CreateOptions): string {
+function optionsQuery(opts: UploadOptions): string {
   const qs = new URLSearchParams();
+  if (opts.bundle) qs.set("bundle", opts.bundle);
   if (opts.slug) qs.set("slug", opts.slug);
   if (opts.note) qs.set("note", opts.note);
   if (opts.maxViews) qs.set("maxViews", String(opts.maxViews));
@@ -50,7 +51,7 @@ function optionsQuery(opts: CreateOptions): string {
  */
 export async function uploadFile(
   file: File,
-  opts: CreateOptions,
+  opts: UploadOptions,
   target: UploadTarget,
   onProgress: Progress,
   signal?: AbortSignal,

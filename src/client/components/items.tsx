@@ -19,6 +19,7 @@ const filters = (): { value: Filter; label: string }[] => [
 function describe(item: Item): string {
   if (item.kind === "link") return shortUrl(item.target ?? "");
   if (item.kind === "file") return `${item.filename ?? ""}  ${bytes(item.size)}`;
+  if (item.kind === "bundle") return `${t.fileCount(item.fileCount ?? 0)}  ${bytes(item.size)}`;
   return item.filename || t.ofText(bytes(item.size));
 }
 

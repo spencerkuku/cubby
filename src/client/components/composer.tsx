@@ -1,5 +1,5 @@
 import { useRef, useState } from "preact/hooks";
-import type { CreateOptions, Item, PublicConfig } from "../../shared/types";
+import type { CreateOptions, Item, PublicConfig, UploadOptions } from "../../shared/types";
 import { api } from "../api";
 import { bytes, expiryPresets, shortUrl } from "../format";
 import { t } from "../i18n";
@@ -57,10 +57,10 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
 
   const kind = mode === "auto" ? detect(text) : text.trim() ? mode : null;
 
-  function options(single = true): CreateOptions {
+  function options(): CreateOptions {
     const expiresIn = expiry ? Number(expiry) : null;
     return {
-      slug: single && slug.trim() ? slug.trim() : undefined,
+      slug: slug.trim() || undefined,
       note: note.trim() || undefined,
       password: password || undefined,
       maxViews: burn ? 1 : maxViews ? Number(maxViews) : undefined,
@@ -129,30 +129,54 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
     startUploads(files);
   }
 
+  /** Show a file in the progress list and upload it. Resolves with the item, rejects on failure. */
+  function track(file: File, opts: UploadOptions): Promise<Item> {
+    const entry: QueueEntry = { id: ++queueId, name: file.name, size: file.size, loaded: 0, status: "uploading", abort: new AbortController() };
+    setQueue((q) => [entry, ...q]);
+    const update = (patch: Partial<QueueEntry>) => setQueue((q) => q.map((e) => (e.id === entry.id ? { ...e, ...patch } : e)));
+    return uploadFile(file, opts, { singleUploadMax: config.singleUploadMax }, (loaded) => update({ loaded }), entry.abort.signal).then(
+      (item) => {
+        // A file in a bundle has no link of its own to copy: the bundle's link is announced instead.
+        update({ status: "done", loaded: file.size, url: opts.bundle ? undefined : (item as Item).url });
+        setTimeout(() => setQueue((q) => q.filter((e) => e.id !== entry.id)), 1500);
+        return item as Item;
+      },
+      (err: Error) => {
+        update({ status: "error", error: err.message });
+        throw err;
+      },
+    );
+  }
+
+  /** One file gets its own link; several files uploaded together share one link (a bundle). */
   function startUploads(files: File[]) {
     if (!files.length) return;
     setError(null);
-    const single = files.length === 1;
-    const opts = options(single);
-    for (const file of files) {
-      if (file.size > config.maxFileSize) {
-        toast(t.tooLarge(file.name, bytes(config.maxFileSize)));
-        continue;
-      }
-      const entry: QueueEntry = { id: ++queueId, name: file.name, size: file.size, loaded: 0, status: "uploading", abort: new AbortController() };
-      setQueue((q) => [entry, ...q]);
-      const update = (patch: Partial<QueueEntry>) => setQueue((q) => q.map((e) => (e.id === entry.id ? { ...e, ...patch } : e)));
-      uploadFile(file, opts, { singleUploadMax: config.singleUploadMax }, (loaded) => update({ loaded }), entry.abort.signal).then(
-        (item) => {
-          update({ status: "done", loaded: file.size, url: (item as Item).url });
-          if (single) announce(item as Item);
-          else onCreated();
-          setTimeout(() => setQueue((q) => q.filter((e) => e.id !== entry.id)), single ? 1500 : 8000);
-        },
-        (err: Error) => update({ status: "error", error: err.message }),
-      );
+    if (files.length > 1) {
+      void startBundle(files);
+      return;
     }
-    if (single) resetOptions();
+    track(files[0]!, options()).then(announce, () => {});
+    resetOptions();
+  }
+
+  async function startBundle(files: File[]) {
+    let bundle: Item;
+    try {
+      bundle = await api.createBundle(options());
+    } catch (err) {
+      // e.g. the custom slug is taken: put the files back so the options can be fixed.
+      setError((err as Error).message);
+      setStaged((cur) => [...files, ...cur]);
+      return;
+    }
+    resetOptions();
+    await Promise.allSettled(files.map((file) => track(file, { bundle: bundle.slug })));
+    try {
+      announce(await api.completeBundle(bundle.slug));
+    } catch (err) {
+      setError((err as Error).message);
+    }
   }
 
   function onPaste(e: ClipboardEvent) {
@@ -273,12 +297,7 @@ export function Composer({ config, onCreated }: { config: PublicConfig; onCreate
           <div class="composer-options">
             <label class="field">
               {t.customSlug}
-              <input
-                class="input mono"
-                value={staged.length > 1 ? "" : slug}
-                disabled={staged.length > 1}
-                title={staged.length > 1 ? t.slugSingleOnly : undefined}
-                placeholder={staged.length > 1 ? t.slugSingleOnly : t.slugPlaceholder} onInput={(e) => setSlug((e.target as HTMLInputElement).value)} />
+              <input class="input mono" value={slug} placeholder={t.slugPlaceholder} onInput={(e) => setSlug((e.target as HTMLInputElement).value)} />
             </label>
             <label class="field">
               {t.expires}

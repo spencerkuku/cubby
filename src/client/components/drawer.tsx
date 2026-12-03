@@ -4,7 +4,7 @@ import { ApiError, api } from "../api";
 import { bytes, dateTime, displayUrl, relative } from "../format";
 import { t } from "../i18n";
 import { previewableKind } from "../../shared/preview";
-import { CopyButton, Icon, Qr, downloadQr, toast, useAsync } from "./ui";
+import { CopyButton, Icon, Qr, downloadQr, kindLabel, toast, useAsync } from "./ui";
 
 function toLocalInput(ms: number | null): string {
   if (!ms) return "";
@@ -52,6 +52,33 @@ function Preview({ item }: { item: Item }) {
     );
   }
   return null;
+}
+
+/** The files of a bundle, with owner downloads (which never count a view). */
+function BundleFiles({ files }: { files: Item[] }) {
+  return (
+    <ul class="bundle-files">
+      {files.map((f) => {
+        const content = `/api/items/${encodeURIComponent(f.slug)}/content`;
+        const viewable = previewableKind(f.filename, f.contentType, f.size);
+        return (
+          <li>
+            <Icon name="file" size={14} />
+            <span class="bundle-name">{f.filename ?? f.slug}</span>
+            <span class="muted">{bytes(f.size)}</span>
+            {viewable && (
+              <a class="btn small ghost" href={`/admin/view/${encodeURIComponent(f.slug)}`} target="_blank" rel="noreferrer" aria-label={`${t.openInNewTab}: ${f.filename ?? f.slug}`}>
+                <Icon name="eye" size={14} />
+              </a>
+            )}
+            <a class="btn small ghost" href={content} aria-label={`${t.download}: ${f.filename ?? f.slug}`}>
+              <Icon name="download" size={14} />
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function Stats({ slug }: { slug: string }) {
@@ -125,6 +152,8 @@ export function Drawer({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // A bundle's files come only from the single-item fetch below, not from the list's rows.
+  const [files, setFiles] = useState<Item[] | null>(item.files ?? null);
 
   useEffect(() => {
     setTarget(item.target ?? "");
@@ -136,6 +165,7 @@ export function Drawer({
     setRemovePassword(false);
     setConfirmDelete(false);
     setError(null);
+    setFiles(null);
   }, [item.slug]);
 
   // The list can be stale (another tab deleted it, a burn-after-reading view used it up,
@@ -143,7 +173,11 @@ export function Drawer({
   useEffect(() => {
     let alive = true;
     api.item(item.slug).then(
-      (fresh) => alive && onChange(fresh),
+      (fresh) => {
+        if (!alive) return;
+        setFiles(fresh.files ?? null);
+        onChange(fresh);
+      },
       (err) => {
         if (!alive || !(err instanceof ApiError) || err.status !== 404) return;
         toast(t.errItemGone);
@@ -201,7 +235,6 @@ export function Drawer({
     }
   }
 
-  const kindLabel = item.kind === "link" ? t.shortLink : item.kind === "file" ? t.kindFile : t.kindPaste;
 
   return (
     <>
@@ -209,7 +242,7 @@ export function Drawer({
       <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
         <header>
           <div>
-            <div class="muted" style="font-size:13px">{kindLabel}</div>
+            <div class="muted" style="font-size:13px">{item.kind === "link" ? t.shortLink : kindLabel(item.kind)}</div>
             <h2 id="drawer-title">/{item.slug}</h2>
           </div>
           <button type="button" class="btn ghost" aria-label={t.close} onClick={onClose}>
@@ -228,7 +261,7 @@ export function Drawer({
               <button type="button" class="btn small" onClick={() => downloadQr(item.url, item.slug)}>
                 <Icon name="download" /> QR
               </button>
-              {item.kind !== "link" && (
+              {item.kind !== "link" && item.kind !== "bundle" && (
                 <a class="btn small" href={`/api/items/${encodeURIComponent(item.slug)}/content`}>
                   <Icon name="download" /> {t.download}
                 </a>
@@ -239,6 +272,15 @@ export function Drawer({
 
         <section>
           <Preview item={item} />
+          {item.kind === "bundle" && (
+            <>
+              <h3>
+                {t.bundleFiles} <span class="muted">({t.fileCount(files?.length ?? item.fileCount ?? 0)})</span>
+              </h3>
+              {files ? <BundleFiles files={files} /> : <p class="muted">{t.loading}</p>}
+              <p class="muted" style="font-size:13px">{t.bundleSettingsNote}</p>
+            </>
+          )}
           <dl class="kv" style="margin-top:14px">
             {item.kind === "link" && (
               <>

@@ -24,16 +24,22 @@ export interface ItemRow {
   expires_at: number | null;
   created_at: number;
   updated_at: number;
+  /** Set on a file that belongs to a bundle; it is only reachable under the bundle's link. */
+  bundle_slug: string | null;
 }
+
+/** Files and bundles are served from the files host (when one is set). */
+export const isFileLike = (kind: ItemKind) => kind === "file" || kind === "bundle";
 
 export function toItem(row: ItemRow, env: Env, requestUrl: string): Item {
   const { publicBase, filesBase } = bases(env, requestUrl);
-  const base = row.kind === "file" ? filesBase : publicBase;
+  const base = isFileLike(row.kind) ? filesBase : publicBase;
+  const path = row.bundle_slug ? `${slugPath(row.bundle_slug)}${slugPath(row.slug)}` : slugPath(row.slug);
   return {
     slug: row.slug,
     kind: row.kind,
     status: row.status,
-    url: `${base}${slugPath(row.slug)}`,
+    url: `${base}${path}`,
     target: row.target,
     filename: row.filename,
     contentType: row.content_type,
@@ -122,9 +128,10 @@ export async function resolveOptions(opts: CreateOptions): Promise<ResolvedOptio
   };
 }
 
-export type NewItem = Omit<ItemRow, "slug" | "views" | "created_at" | "updated_at" | "r2_key"> & {
+export type NewItem = Omit<ItemRow, "slug" | "views" | "created_at" | "updated_at" | "r2_key" | "bundle_slug"> & {
   /** Builds the R2 key from the final slug. */
   r2Key?: (slug: string) => string;
+  bundle_slug?: string | null;
 };
 
 /**
@@ -155,11 +162,12 @@ export async function insertItem(env: Env, customSlug: string | null, item: NewI
       expires_at: item.expires_at,
       created_at: now,
       updated_at: now,
+      bundle_slug: item.bundle_slug ?? null,
     };
     const result = await env.DB.prepare(
       `INSERT INTO items (slug, kind, status, target, r2_key, upload_id, filename, content_type, size, language, note,
-         password_hash, max_views, views, is_private, inbox_id, expires_at, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+         password_hash, max_views, views, is_private, inbox_id, expires_at, created_at, updated_at, bundle_slug)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
        ON CONFLICT (slug) DO NOTHING`,
     )
       .bind(
@@ -182,6 +190,7 @@ export async function insertItem(env: Env, customSlug: string | null, item: NewI
         row.expires_at,
         row.created_at,
         row.updated_at,
+        row.bundle_slug,
       )
       .run();
     if (result.meta.changes === 1) return row;
@@ -215,8 +224,18 @@ export async function consumeView(env: Env, slug: string): Promise<ItemRow | nul
     .first<ItemRow>();
 }
 
-/** Delete an item, its stored object and its stats. */
-export async function purgeItem(env: Env, row: Pick<ItemRow, "slug" | "r2_key" | "upload_id" | "status">): Promise<void> {
+type PurgeRow = Pick<ItemRow, "slug" | "r2_key" | "upload_id" | "status">;
+
+/** Delete an item, its stored object and its stats. A bundle takes its files with it. */
+export async function purgeItem(env: Env, row: PurgeRow): Promise<void> {
+  const { results: files } = await env.DB.prepare("SELECT slug, r2_key, upload_id, status FROM items WHERE bundle_slug = ?1")
+    .bind(row.slug)
+    .all<PurgeRow>();
+  for (const file of files) await purgeOne(env, file);
+  await purgeOne(env, row);
+}
+
+async function purgeOne(env: Env, row: PurgeRow): Promise<void> {
   if (row.status === "pending" && row.upload_id && row.r2_key) {
     try {
       await env.BUCKET.resumeMultipartUpload(row.r2_key, row.upload_id).abort();
@@ -229,6 +248,16 @@ export async function purgeItem(env: Env, row: Pick<ItemRow, "slug" | "r2_key" |
     env.DB.prepare("DELETE FROM items WHERE slug = ?1").bind(row.slug),
     env.DB.prepare("DELETE FROM stats WHERE slug = ?1").bind(row.slug),
   ]);
+}
+
+/** The files of a bundle, oldest first. */
+export async function bundleFiles(env: Env, bundleSlug: string, readyOnly = true): Promise<ItemRow[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM items WHERE bundle_slug = ?1 ${readyOnly ? "AND status = 'ready'" : ""} ORDER BY created_at, filename`,
+  )
+    .bind(bundleSlug)
+    .all<ItemRow>();
+  return results;
 }
 
 export const fileKey = (slug: string) => `files/${slug}`;

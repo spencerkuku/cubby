@@ -68,6 +68,20 @@ async function uploadOptions(uploader: Uploader, raw: StartUploadRequest | Recor
   return resolveOptions(raw);
 }
 
+/**
+ * A file sent with `bundle` joins that bundle, which must still be pending (being uploaded).
+ * Its own options are ignored: the bundle's password, expiry and limits apply to all its files.
+ */
+async function bundleFor(c: Context<AppEnv>, uploader: Uploader, raw: unknown): Promise<string | null> {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (uploader.inboxId) throw badRequest("Upload links can't add files to a bundle.");
+  const bundle = await getItem(c.env, String(raw));
+  if (!bundle || bundle.kind !== "bundle" || bundle.status !== "pending") throw new HttpError(404, "Bundle not found.");
+  return bundle.slug;
+}
+
+const BUNDLE_FILE_OPTIONS: ResolvedOptions = { customSlug: null, note: null, password_hash: null, max_views: null, expires_at: null, is_private: 0 };
+
 function httpMetadata(filename: string, contentType: string): R2HTTPMetadata {
   return { contentType, contentDisposition: contentDisposition("attachment", filename) };
 }
@@ -96,7 +110,8 @@ async function singleUpload(c: Context<AppEnv>, nameFromPath?: string) {
   const q = c.req.query();
   const filename = sanitizeFilename(nameFromPath ?? decodeHeader(c.req.header("x-filename")) ?? q.filename ?? "file");
   const contentType = contentTypeFor(filename, c.req.header("content-type"));
-  const opts = await uploadOptions(uploader, {
+  const bundleSlug = await bundleFor(c, uploader, q.bundle);
+  const opts = bundleSlug ? BUNDLE_FILE_OPTIONS : await uploadOptions(uploader, {
     slug: q.slug,
     note: q.note,
     maxViews: q.maxViews,
@@ -126,6 +141,7 @@ async function singleUpload(c: Context<AppEnv>, nameFromPath?: string) {
       inbox_id: uploader.inboxId,
       expires_at: opts.expires_at,
       r2Key: fileKey,
+      bundle_slug: bundleSlug,
     });
   } catch (err) {
     await releaseInboxSlot(c.env, uploader.inboxId);
@@ -166,7 +182,8 @@ uploadRoutes.post("/uploads", async (c) => {
 
   const filename = sanitizeFilename(String(body.filename ?? "file"));
   const contentType = contentTypeFor(filename, body.contentType);
-  const opts = await uploadOptions(uploader, body);
+  const bundleSlug = await bundleFor(c, uploader, body.bundle);
+  const opts = bundleSlug ? BUNDLE_FILE_OPTIONS : await uploadOptions(uploader, body);
 
   if (uploader.inboxId) await claimInboxSlot(c.env, uploader.inboxId);
   let row: ItemRow;
@@ -187,6 +204,7 @@ uploadRoutes.post("/uploads", async (c) => {
       inbox_id: uploader.inboxId,
       expires_at: opts.expires_at,
       r2Key: fileKey,
+      bundle_slug: bundleSlug,
     });
   } catch (err) {
     await releaseInboxSlot(c.env, uploader.inboxId);

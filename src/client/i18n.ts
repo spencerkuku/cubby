@@ -39,6 +39,11 @@ const en = {
   remove: "Remove",
   kindLink: "Link",
   kindFile: "File",
+  kindBundle: "Files",
+  fileCount: (n: number) => (n === 1 ? "1 file" : `${n} files`),
+  bundleFiles: "Files",
+  errBundleEmpty: "None of the files finished uploading, so no link was created.",
+  bundleSettingsNote: "Password, expiry and view limit apply to the whole set. A view is one opening of the link; downloading its files doesn't use more.",
   kindPaste: "Text",
 
   // Expiry presets
@@ -58,7 +63,6 @@ const en = {
   clearFiles: "Clear",
   removeFile: (name: string) => `Remove ${name}`,
   uploadFiles: (n: number) => (n === 1 ? "Upload file" : `Upload ${n} files`),
-  slugSingleOnly: "Only for a single file",
   typeGroup: "Type",
   modeAuto: "Auto",
   modeAutoKind: (k: "link" | "paste") => `Auto: ${k === "link" ? "link" : "text"}`,
@@ -304,6 +308,11 @@ const zhTW: Dict = {
   remove: "移除",
   kindLink: "連結",
   kindFile: "檔案",
+  kindBundle: "多個檔案",
+  fileCount: (n) => `${n} 個檔案`,
+  bundleFiles: "檔案",
+  errBundleEmpty: "沒有任何檔案上傳完成，所以沒有建立連結。",
+  bundleSettingsNote: "密碼、到期時間與觀看次數限制套用在整組檔案。開啟一次連結算一次觀看，下載裡面的檔案不會另外扣次數。",
   kindPaste: "文字",
 
   exNever: "永不到期",
@@ -321,7 +330,6 @@ const zhTW: Dict = {
   clearFiles: "清除",
   removeFile: (name) => `移除 ${name}`,
   uploadFiles: (n) => (n === 1 ? "上傳檔案" : `上傳 ${n} 個檔案`),
-  slugSingleOnly: "只適用於單一檔案",
   typeGroup: "類型",
   modeAuto: "自動",
   modeAutoKind: (k) => `自動：${k === "link" ? "連結" : "文字"}`,
@@ -594,6 +602,7 @@ export function localizeError(status: number, message: string): string {
   if (/upload link doesn't exist/.test(message)) return t.errInboxGone;
   if (status === 404 && /^Item not found/.test(message)) return t.errItemGone;
   if (/reached its file limit/.test(message)) return t.errInboxFull;
+  if (/^No files were uploaded to this bundle/.test(message)) return t.errBundleEmpty;
   if ((m = message.match(/^(?:Request|Upload) failed \((\d+)\)/))) return t.errRequestFailed(Number(m[1]));
   return message;
 }

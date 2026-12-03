@@ -2,6 +2,7 @@ import type {
   ApiKey,
   CreateInboxRequest,
   CreateLinkRequest,
+  CreateOptions,
   CreatePasteRequest,
   CreatedApiKey,
   ImportResult,
@@ -63,6 +64,8 @@ export const api = {
 
   createLink: (req: CreateLinkRequest) => request<Item>("/links", { method: "POST", body: body(req) }),
   createPaste: (req: CreatePasteRequest) => request<Item>("/pastes", { method: "POST", body: body(req) }),
+  createBundle: (req: CreateOptions) => request<Item>("/bundles", { method: "POST", body: body(req) }),
+  completeBundle: (slug: string) => request<Item>(`/bundles/${encodeURIComponent(slug)}/complete`, { method: "POST" }),
 
   keys: () => request<ApiKey[]>("/keys"),
   createKey: (name: string, scope: "upload" | "full") => request<CreatedApiKey>("/keys", { method: "POST", body: body({ name, scope }) }),
