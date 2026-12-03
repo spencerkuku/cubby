@@ -147,6 +147,14 @@ Larger files use multipart upload. The dashboard handles this automatically.
 3. `POST /api/uploads/:slug/complete` with `{ uploadId, parts }`.
 4. To cancel: `DELETE /api/uploads/:slug?uploadId=…`.
 
+Several files behind one link (what the dashboard does when you upload more than one file at once):
+
+1. `POST /api/bundles` with the usual options (`slug`, `password`, `maxViews`, `expiresIn`, …) returns the bundle.
+2. Upload each file with `bundle=<slug>`: as a query parameter on `PUT /api/files/:name`, or in the body of `POST /api/uploads`. The file's own options are ignored.
+3. `POST /api/bundles/:slug/complete` publishes it. Its page lists the files at `/<slug>`, each one at `/<slug>/<file>`.
+
+A bundle's password, expiry and private setting cover all its files. With a view limit, each opening of the page uses one view, and that visitor can download the files for an hour.
+
 ### Text
 
 ```bash

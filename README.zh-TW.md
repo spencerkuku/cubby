@@ -147,6 +147,14 @@ curl -T secret.zip -H "Authorization: Bearer $KEY" -H "X-Password: hunter2" \
 3. `POST /api/uploads/:slug/complete`，body 帶 `{ uploadId, parts }`。
 4. 要取消就呼叫 `DELETE /api/uploads/:slug?uploadId=…`。
 
+多個檔案共用一個連結（後台一次上傳多個檔案時就是這樣做）：
+
+1. `POST /api/bundles`，body 帶一般的選項（`slug`、`password`、`maxViews`、`expiresIn`⋯），會回傳這個集合。
+2. 每個檔案上傳時帶 `bundle=<slug>`：`PUT /api/files/:name` 放在 query，`POST /api/uploads` 放在 body。檔案本身的選項會被忽略。
+3. `POST /api/bundles/:slug/complete` 完成後就會公開。`/<slug>` 會列出所有檔案，每個檔案在 `/<slug>/<file>`。
+
+集合的密碼、到期時間和私人設定會套用到裡面所有檔案。設了觀看次數上限時，每開啟一次頁面算一次，該訪客在一小時內都能下載裡面的檔案。
+
 ### 文字
 
 ```bash
