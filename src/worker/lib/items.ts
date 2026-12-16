@@ -235,7 +235,20 @@ export async function purgeItem(env: Env, row: PurgeRow): Promise<void> {
   await purgeOne(env, row);
 }
 
+/** Abort the unfinished replacement uploads of a file (see routes/replace.ts). */
+export async function abortReplacements(env: Env, slug: string, r2Key: string): Promise<void> {
+  const { results } = await env.DB.prepare("DELETE FROM replacements WHERE slug = ?1 RETURNING upload_id").bind(slug).all<{ upload_id: string }>();
+  for (const { upload_id } of results) {
+    try {
+      await env.BUCKET.resumeMultipartUpload(r2Key, upload_id).abort();
+    } catch {
+      // Already completed or aborted.
+    }
+  }
+}
+
 async function purgeOne(env: Env, row: PurgeRow): Promise<void> {
+  if (row.r2_key) await abortReplacements(env, row.slug, row.r2_key);
   if (row.status === "pending" && row.upload_id && row.r2_key) {
     try {
       await env.BUCKET.resumeMultipartUpload(row.r2_key, row.upload_id).abort();

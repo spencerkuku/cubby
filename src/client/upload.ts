@@ -4,6 +4,8 @@ import { ApiError, request } from "./api";
 export interface UploadTarget {
   /** Set when uploading through a public inbox link instead of as the owner. */
   inboxId?: string;
+  /** Set to put the file in place of an existing one (same link); the upload options are ignored. */
+  replace?: string;
   singleUploadMax: number;
 }
 
@@ -58,21 +60,25 @@ export async function uploadFile(
 ): Promise<Item | { ok: true }> {
   const baseHeaders: Record<string, string> = { "x-requested-with": "fetch" };
   if (target.inboxId) baseHeaders["x-inbox-id"] = target.inboxId;
+  const replaceBase = target.replace ? `/items/${encodeURIComponent(target.replace)}/file` : null;
 
   if (file.size <= target.singleUploadMax) {
     const headers: Record<string, string> = { ...baseHeaders, "content-type": file.type || "application/octet-stream" };
     if (opts.password) headers["x-password"] = encodeURIComponent(opts.password);
     const q = optionsQuery(opts);
-    return (await put(`/api/files/${encodeURIComponent(file.name)}${q ? `?${q}` : ""}`, file, headers, (n) => onProgress(n, file.size), signal)) as Item;
+    const url = replaceBase ? `/api${replaceBase}/${encodeURIComponent(file.name)}` : `/api/files/${encodeURIComponent(file.name)}${q ? `?${q}` : ""}`;
+    return (await put(url, file, headers, (n) => onProgress(n, file.size), signal)) as Item;
   }
 
-  const start = await request<StartUploadResponse>("/uploads", {
+  const start = await request<StartUploadResponse>(replaceBase ? `${replaceBase}/uploads` : "/uploads", {
     method: "POST",
     headers: baseHeaders,
     body: JSON.stringify({ ...opts, filename: file.name, contentType: file.type, size: file.size }),
   });
+  // A new upload is addressed by the slug it was given; a replacement by the file it replaces.
+  const upload = replaceBase ? `${replaceBase}/uploads` : `/uploads/${start.slug}`;
   const abortUpload = () =>
-    request(`/uploads/${start.slug}?uploadId=${encodeURIComponent(start.uploadId)}`, { method: "DELETE", headers: baseHeaders }).catch(() => {});
+    request(`${upload}?uploadId=${encodeURIComponent(start.uploadId)}`, { method: "DELETE", headers: baseHeaders }).catch(() => {});
 
   const loaded = new Array<number>(start.partCount).fill(0);
   const report = () => onProgress(loaded.reduce((a, b) => a + b, 0), file.size);
@@ -86,7 +92,7 @@ export async function uploadFile(
       for (let attempt = 1; ; attempt++) {
         try {
           const part = (await put(
-            `/api/uploads/${start.slug}/${n}?uploadId=${encodeURIComponent(start.uploadId)}`,
+            `/api${upload}/${n}?uploadId=${encodeURIComponent(start.uploadId)}`,
             blob,
             baseHeaders,
             (b) => {
@@ -107,7 +113,7 @@ export async function uploadFile(
 
   try {
     await Promise.all([worker(), worker(), worker()]);
-    return await request<Item>(`/uploads/${start.slug}/complete`, {
+    return await request<Item>(`${upload}/complete`, {
       method: "POST",
       headers: baseHeaders,
       body: JSON.stringify({ uploadId: start.uploadId, parts }),

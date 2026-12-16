@@ -40,6 +40,7 @@ import {
 import { PDF_CSP, contentDisposition, contentTypeFor, isPdf, sanitizeFilename } from "../lib/mime";
 import { isValidSlug, normalizeSlug } from "../lib/slug";
 import { getStats } from "../lib/stats";
+import { replaceRoutes } from "./replace";
 import { uploadRoutes } from "./uploads";
 
 export const api = new Hono<AppEnv>();
@@ -294,6 +295,9 @@ api.delete("/items/:slug", requireAuth("full"), async (c) => {
   await purgeItem(c.env, await requireItem(c.env, c.req.param("slug")));
   return c.body(null, 204);
 });
+
+// Replace a file's content in place (single PUT or multipart); see routes/replace.ts.
+api.route("/", replaceRoutes);
 
 api.get("/items/:slug/stats", requireAuth("full"), async (c) => {
   const row = await requireItem(c.env, c.req.param("slug"));

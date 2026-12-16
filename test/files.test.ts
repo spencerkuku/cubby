@@ -63,6 +63,8 @@ describe("single upload", () => {
     expect(inline.status).toBe(200);
     expect(inline.headers.get("content-disposition")).toMatch(/^inline; filename="doc.pdf"/);
     expect(inline.headers.get("content-security-policy")).not.toContain("sandbox");
+    // The dashboard adds a version to the URL; the flag still works after it.
+    expect((await call(`/api/items/${pdf.slug}/content?v=1&inline`)).headers.get("content-disposition")).toMatch(/^inline/);
     // Without the flag it stays a sandboxed download.
     const plain = await call(`/api/items/${pdf.slug}/content`);
     expect(plain.headers.get("content-disposition")).toMatch(/^attachment/);

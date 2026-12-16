@@ -1,9 +1,10 @@
-import { useEffect, useState } from "preact/hooks";
-import type { Item, ItemStats, UpdateItemRequest } from "../../shared/types";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { SINGLE_UPLOAD_MAX, type Item, type ItemStats, type UpdateItemRequest } from "../../shared/types";
 import { ApiError, api } from "../api";
 import { bytes, dateTime, displayUrl, relative } from "../format";
 import { t } from "../i18n";
 import { previewableKind } from "../../shared/preview";
+import { uploadFile } from "../upload";
 import { CopyButton, Icon, Qr, downloadQr, kindLabel, toast, useAsync } from "./ui";
 
 function toLocalInput(ms: number | null): string {
@@ -18,7 +19,9 @@ const isPdf = (contentType: string) => contentType.split(";")[0]!.trim().toLower
 function Preview({ item }: { item: Item }) {
   if (item.kind !== "file" || item.status !== "ready") return null;
   // The owner endpoint never counts a view and works for private / protected files.
-  const src = `/api/items/${encodeURIComponent(item.slug)}/content`;
+  // The URL doesn't change when the file is replaced, so the version keeps the preview fresh.
+  const v = `v=${item.updatedAt}`;
+  const src = `/api/items/${encodeURIComponent(item.slug)}/content?${v}`;
   const type = item.contentType ?? "";
   if (/^image\/(png|jpeg|gif|webp|avif|bmp)/.test(type)) {
     return (
@@ -43,7 +46,7 @@ function Preview({ item }: { item: Item }) {
   }
   if (isPdf(type)) {
     // The browser's own PDF viewer; the owner API serves PDFs (and only PDFs) inline on request.
-    const pdf = `${src}?inline`;
+    const pdf = `${src}&inline`;
     return (
       <div class="preview doc-preview">
         <iframe src={pdf} title={t.docPreview} loading="lazy" />
@@ -55,7 +58,7 @@ function Preview({ item }: { item: Item }) {
   }
   if (previewableKind(item.filename, item.contentType, item.size)) {
     // Word / Excel / PowerPoint / text: the sandboxed viewer page, fed by the owner API.
-    const viewer = `/admin/view/${encodeURIComponent(item.slug)}`;
+    const viewer = `/admin/view/${encodeURIComponent(item.slug)}?${v}`;
     return (
       <div class="preview doc-preview">
         <iframe src={viewer} title={t.docPreview} loading="lazy" allow="fullscreen" />
@@ -69,7 +72,7 @@ function Preview({ item }: { item: Item }) {
 }
 
 /** The files of a bundle, with owner downloads (which never count a view). */
-function BundleFiles({ files }: { files: Item[] }) {
+function BundleFiles({ files, onReplace, busy }: { files: Item[]; onReplace: (file: Item) => void; busy: boolean }) {
   return (
     <ul class="bundle-files">
       {files.map((f) => {
@@ -92,6 +95,16 @@ function BundleFiles({ files }: { files: Item[] }) {
             <a class="btn small ghost" href={content} aria-label={`${t.download}: ${f.filename ?? f.slug}`}>
               <Icon name="download" size={14} />
             </a>
+            <button
+              type="button"
+              class="btn small ghost"
+              disabled={busy}
+              title={t.replaceFile}
+              aria-label={`${t.replaceFile}: ${f.filename ?? f.slug}`}
+              onClick={() => onReplace(f)}
+            >
+              <Icon name="swap" size={14} />
+            </button>
           </li>
         );
       })}
@@ -172,6 +185,11 @@ export function Drawer({
   const [confirmDelete, setConfirmDelete] = useState(false);
   // A bundle's files come only from the single-item fetch below, not from the list's rows.
   const [files, setFiles] = useState<Item[] | null>(item.files ?? null);
+  // Replacing a file: pick one, confirm, then upload it over the old one.
+  const picker = useRef<HTMLInputElement>(null);
+  const replaceTarget = useRef<Item | null>(null);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState<{ target: Item; file: File; loaded: number | null; abort: AbortController } | null>(null);
 
   useEffect(() => {
     setTarget(item.target ?? "");
@@ -184,7 +202,14 @@ export function Drawer({
     setConfirmDelete(false);
     setError(null);
     setFiles(null);
+    setReplacing(null);
+    setReplaceError(null);
   }, [item.slug]);
+
+  // Leaving the item cancels a replacement in flight; the old file is untouched until it completes.
+  const replaceAbort = useRef<AbortController | null>(null);
+  replaceAbort.current = replacing?.abort ?? null;
+  useEffect(() => () => replaceAbort.current?.abort(), [item.slug]);
 
   // The list can be stale (another tab deleted it, a burn-after-reading view used it up,
   // it expired). Re-check on open and drop it from the list if it's gone.
@@ -243,6 +268,52 @@ export function Drawer({
     }
   }
 
+  function pickReplacement(target: Item) {
+    replaceTarget.current = target;
+    picker.current?.click();
+  }
+
+  function onPicked(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    setReplaceError(null);
+    if (file && replaceTarget.current) setReplacing({ target: replaceTarget.current, file, loaded: null, abort: new AbortController() });
+  }
+
+  async function replace() {
+    if (!replacing) return;
+    const { target, file, abort } = replacing;
+    setReplacing({ ...replacing, loaded: 0 });
+    try {
+      const updated = (await uploadFile(
+        file,
+        {},
+        { replace: target.slug, singleUploadMax: SINGLE_UPLOAD_MAX },
+        (loaded) => setReplacing((r) => (r && r.abort === abort ? { ...r, loaded } : r)),
+        abort.signal,
+      )) as Item;
+      if (abort.signal.aborted) return;
+      if (target.slug === item.slug) onChange(updated);
+      else {
+        // A file of this bundle: reload the bundle for its new size and file list.
+        const fresh = await api.item(item.slug);
+        setFiles(fresh.files ?? null);
+        onChange(fresh);
+      }
+      toast(t.replaced);
+    } catch (err) {
+      if (!abort.signal.aborted) setReplaceError((err as Error).message);
+    } finally {
+      setReplacing((r) => (r && r.abort === abort ? null : r));
+    }
+  }
+
+  function cancelReplace() {
+    replacing?.abort.abort();
+    setReplacing(null);
+  }
+
   async function remove() {
     try {
       await api.deleteItem(item.slug);
@@ -284,18 +355,61 @@ export function Drawer({
                   <Icon name="download" /> {t.download}
                 </a>
               )}
+              {item.kind === "file" && item.status === "ready" && (
+                <button type="button" class="btn small" disabled={replacing !== null} onClick={() => pickReplacement(item)}>
+                  <Icon name="swap" /> {t.replaceFile}
+                </button>
+              )}
             </div>
           </div>
         </div>
 
         <section>
+          <input ref={picker} type="file" hidden onChange={onPicked} />
+          {replacing && (
+            <div class="queue-row replace-row">
+              {replacing.loaded === null ? (
+                <>
+                  <span>
+                    <strong>{t.replaceConfirm(replacing.target.filename ?? replacing.target.slug, replacing.file.name)}</strong>{" "}
+                    <span class="muted">{bytes(replacing.file.size)}</span>
+                  </span>
+                  <span style="display:flex;gap:6px">
+                    <button type="button" class="btn small ghost" onClick={cancelReplace}>
+                      {t.cancel}
+                    </button>
+                    <button type="button" class="btn small primary" onClick={replace}>
+                      {t.replaceNow}
+                    </button>
+                  </span>
+                  <span class="muted replace-hint">{t.replaceHint}</span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    <strong>{t.replacing(replacing.file.name)}</strong> <span class="muted">{bytes(replacing.file.size)}</span>
+                  </span>
+                  <span>
+                    <span class="muted mono">{Math.floor((replacing.loaded / Math.max(replacing.file.size, 1)) * 100)}%</span>{" "}
+                    <button type="button" class="btn small ghost" onClick={cancelReplace}>
+                      {t.cancel}
+                    </button>
+                  </span>
+                  <div class="bar">
+                    <span style={{ width: `${(replacing.loaded / Math.max(replacing.file.size, 1)) * 100}%` }} />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {replaceError && <p class="error">{replaceError}</p>}
           <Preview item={item} />
           {item.kind === "bundle" && (
             <>
               <h3>
                 {t.bundleFiles} <span class="muted">({t.fileCount(files?.length ?? item.fileCount ?? 0)})</span>
               </h3>
-              {files ? <BundleFiles files={files} /> : <p class="muted">{t.loading}</p>}
+              {files ? <BundleFiles files={files} onReplace={pickReplacement} busy={replacing !== null} /> : <p class="muted">{t.loading}</p>}
               <p class="muted" style="font-size:13px">{t.bundleSettingsNote}</p>
             </>
           )}

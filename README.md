@@ -12,7 +12,7 @@ Paste a URL and get a short link. Drop a file and get a link to it. Paste some t
 
 - **One box for everything.** Paste a link, type text, or drop files. It figures out which you meant.
 - **Short links** with custom slugs (in any language, e.g. `/我的連結`), editable destinations and redirect stats.
-- **File hosting** up to 5 GiB per file by default. Large files upload in parallel 50 MiB parts with progress and retries. Downloads support resume (`Range`), caching (`ETag`), and inline preview for images, video, audio and PDF.
+- **File hosting** up to 5 GiB per file by default. Large files upload in parallel 50 MiB parts with progress and retries. Downloads support resume (`Range`), caching (`ETag`), and inline preview for images, video, audio and PDF. Uploaded the wrong file? Replace it and the link stays the same.
 - **Document preview in the browser.** Word (`.docx`), Excel (`.xlsx`, `.xls`, `.ods`, `.csv`), PowerPoint (`.pptx`, simplified) and text/code files open in a viewer page with a download button; PDFs use the browser's own viewer. Rendering happens in the visitor's browser, so files never go to a third-party service. Scripts like `curl` still get the raw file, and `?raw` forces it.
 - **Text pastes** with syntax highlighting and a raw view.
 - **Protection on anything:** passwords, view limits, burn after reading, expiry dates, private mode.
@@ -155,6 +155,17 @@ Several files behind one link (what the dashboard does when you upload more than
 
 A bundle's password, expiry and private setting cover all its files. With a view limit, each opening of the page uses one view, and that visitor can download the files for an hour.
 
+Replace a file you already uploaded (full scope), for when the wrong one went up. The link, password, view count, expiry and stats stay as they are; only the content, filename and type change. Files inside a bundle can be replaced too. The link keeps serving the old file until the new one is fully uploaded, and a failed or cancelled upload leaves the old file untouched.
+
+```bash
+# Single request, up to about 90 MB. Leave the name off the path to keep the current filename
+curl -T fixed.pdf -H "Authorization: Bearer $KEY" https://go.example.com/api/items/<slug>/file/fixed.pdf
+```
+
+Larger files go in parts, the same way as an upload but under `/api/items/:slug/file/uploads`: `POST` to start, `PUT …/uploads/:partNumber?uploadId=…` for each part, `POST …/uploads/complete` to finish, `DELETE …/uploads?uploadId=…` to cancel.
+
+Files with no password, expiry or view limit are cached by browsers for up to an hour, so a visitor who already opened the old file may not see the new one right away.
+
 ### Text
 
 ```bash
@@ -171,6 +182,7 @@ curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
 | `GET` / `PATCH` / `DELETE` | `/api/items/:slug` | full |
 | `GET` | `/api/items/:slug/stats?days=30` | full |
 | `GET` | `/api/items/:slug/content` (owner download, never counts a view) | full |
+| `PUT` | `/api/items/:slug/file/:name` (replace a file's content) | full |
 | `GET` / `POST` / `DELETE` | `/api/inboxes`, `/api/inboxes/:id` | full |
 | `GET` / `POST` / `DELETE` | `/api/keys`, `/api/keys/:id` | admin only |
 | `GET` / `POST` | `/api/export`, `/api/import` | admin only |
@@ -200,7 +212,7 @@ This is a single-owner tool: you deploy it, and only you (and your API keys) can
 - **Backups are validated on import** with the same rules as creating items, so an edited backup file can't smuggle in unsafe links.
 - `robots.txt` disallows all crawlers, and pages are marked `noindex`.
 
-Want a second lock on the dashboard? Put `/admin*` and `/api/*` behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-public-app/) (free for up to 50 users). Leave `/api/upload`, `/api/files/*` and `/api/uploads/*` outside Access if you use API keys from scripts.
+Want a second lock on the dashboard? Put `/admin*` and `/api/*` behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-public-app/) (free for up to 50 users). Leave `/api/upload`, `/api/files/*`, `/api/uploads/*` and `/api/items/*/file*` outside Access if you use API keys from scripts.
 
 ## Cost
 

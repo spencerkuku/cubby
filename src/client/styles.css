@@ -549,6 +549,15 @@ a {
   transition: width 200ms linear;
 }
 
+.replace-row {
+  margin-bottom: 12px;
+}
+
+.replace-row .replace-hint {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+
 .queue-row.done .bar span {
   background: var(--mint);
 }
