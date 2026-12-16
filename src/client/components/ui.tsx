@@ -164,6 +164,14 @@ const PATHS: Record<string, ComponentChildren> = {
       <path d="M3 13h5l1.5 2.5h5L16 13h5" />
     </>
   ),
+  swap: (
+    <>
+      <path d="M4 8h14" />
+      <path d="M14 4l4 4-4 4" />
+      <path d="M20 16H6" />
+      <path d="M10 12l-4 4 4 4" />
+    </>
+  ),
   upload: (
     <>
       <path d="M12 20V9" />

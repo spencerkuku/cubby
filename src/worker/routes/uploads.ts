@@ -82,11 +82,11 @@ async function bundleFor(c: Context<AppEnv>, uploader: Uploader, raw: unknown): 
 
 const BUNDLE_FILE_OPTIONS: ResolvedOptions = { customSlug: null, note: null, password_hash: null, max_views: null, expires_at: null, is_private: 0 };
 
-function httpMetadata(filename: string, contentType: string): R2HTTPMetadata {
+export function httpMetadata(filename: string, contentType: string): R2HTTPMetadata {
   return { contentType, contentDisposition: contentDisposition("attachment", filename) };
 }
 
-function decodeHeader(value: string | undefined): string | undefined {
+export function decodeHeader(value: string | undefined): string | undefined {
   if (!value) return undefined;
   try {
     return decodeURIComponent(value);

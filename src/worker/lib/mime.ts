@@ -16,7 +16,9 @@ const TYPES: Record<string, string> = {
 /** Pick a content type: the client's if specific, otherwise guess from the extension. */
 export function contentTypeFor(filename: string, given?: string | null): string {
   const clean = given?.split(";")[0]?.trim().toLowerCase();
-  if (clean && clean !== "application/octet-stream" && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(clean)) {
+  // Form types are what tools like `curl --data-binary` send by default, not the file's real type.
+  const generic = !clean || clean === "application/octet-stream" || clean === "application/x-www-form-urlencoded" || clean === "multipart/form-data";
+  if (clean && !generic && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(clean)) {
     return clean.startsWith("text/") ? `${clean}; charset=utf-8` : clean;
   }
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";
@@ -38,6 +40,11 @@ export function isInlineSafe(contentType: string): boolean {
     t === "text/plain"
   );
 }
+
+export const isPdf = (contentType: string) => contentType.split(";")[0]!.trim().toLowerCase() === "application/pdf";
+
+/** Chrome's PDF viewer refuses to load in a sandboxed document, so PDFs get this non-sandbox policy. */
+export const PDF_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; object-src 'self'";
 
 /** RFC 6266 / 5987 Content-Disposition with a UTF-8 filename. */
 export function contentDisposition(type: "inline" | "attachment", filename: string): string {

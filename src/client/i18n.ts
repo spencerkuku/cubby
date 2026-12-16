@@ -143,6 +143,12 @@ const en = {
   keepIt: "Keep it",
   deleteForGood: "Delete for good",
   deleted: (slug: string) => `Deleted /${slug}`,
+  replaceFile: "Replace file",
+  replaceConfirm: (from: string, to: string) => `Replace “${from}” with “${to}”?`,
+  replaceHint: "The link, password, view count and other settings stay the same. The current file is removed for good.",
+  replaceNow: "Replace",
+  replacing: (name: string) => `Replacing with “${name}”`,
+  replaced: "File replaced",
 
   // Upload queue
   sent: "Sent",
@@ -408,6 +414,12 @@ const zhTW: Dict = {
   keepIt: "保留",
   deleteForGood: "永久刪除",
   deleted: (slug) => `已刪除 /${slug}`,
+  replaceFile: "更換檔案",
+  replaceConfirm: (from, to) => `要用「${to}」取代「${from}」嗎？`,
+  replaceHint: "連結、密碼、觀看次數與其他設定都維持不變；目前的檔案會被永久移除。",
+  replaceNow: "更換",
+  replacing: (name) => `正在更換為「${name}」`,
+  replaced: "檔案已更換",
 
   sent: "已送出",
   failed: "失敗",

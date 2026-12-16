@@ -1,4 +1,4 @@
-import { purgeItem, type ItemRow } from "./items";
+import { fileKey, purgeItem, type ItemRow } from "./items";
 
 const BATCH = 200;
 const PENDING_TTL_MS = 24 * 3600 * 1000;
@@ -31,6 +31,20 @@ export async function runCleanup(env: Env, now = Date.now()): Promise<{ items: n
       }
     } catch (err) {
       console.error(JSON.stringify({ msg: "cleanup failed", slug: row.slug, error: String(err) }));
+    }
+  }
+
+  // Replacement uploads that were never finished. The file they were replacing is untouched.
+  const { results: staleReplacements } = await env.DB.prepare(
+    "DELETE FROM replacements WHERE created_at <= ?1 RETURNING slug, upload_id",
+  )
+    .bind(now - PENDING_TTL_MS)
+    .all<{ slug: string; upload_id: string }>();
+  for (const r of staleReplacements) {
+    try {
+      await env.BUCKET.resumeMultipartUpload(fileKey(r.slug), r.upload_id).abort();
+    } catch {
+      // Already completed or aborted.
     }
   }
 

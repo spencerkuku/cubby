@@ -18,6 +18,8 @@ const TEXT = {
     textCut: "The file is long; only the beginning is shown.",
     slide: (n: number, total: number) => `Slide ${n} of ${total}`,
     pptxNote: "Simplified preview: layout, text and images; animations and some formatting aren't shown.",
+    play: "Play",
+    show: { exit: "Exit slideshow", prev: "Previous slide", next: "Next slide" },
     legacy: "Older .doc / .ppt files can't be previewed. Download the file to open it.",
   },
   "zh-TW": {
@@ -30,6 +32,8 @@ const TEXT = {
     textCut: "檔案太長，只顯示開頭部分。",
     slide: (n: number, total: number) => `第 ${n} / ${total} 張投影片`,
     pptxNote: "簡化預覽：顯示版面、文字與圖片；動畫和部分格式不會呈現。",
+    play: "播放",
+    show: { exit: "結束播放", prev: "上一張", next: "下一張" },
     legacy: "舊版 .doc / .ppt 檔案無法預覽，請下載後開啟。",
   },
 } satisfies Record<Lang, unknown>;
@@ -270,7 +274,9 @@ async function renderPptx(blob: Blob) {
   note.className = "muted small";
   note.textContent = t.pptxNote;
   view.append(note);
-  await renderPresentation(blob, view, (n, total) => t.slide(n, total));
+  const deck = await renderPresentation(blob, view, (n, total) => t.slide(n, total));
+  const { setupSlideshow } = await import("./slideshow");
+  setupSlideshow(deck, $<HTMLButtonElement>("play"), { play: t.play, ...t.show });
 }
 
 void main().catch((err) => {

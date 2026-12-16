@@ -5,7 +5,7 @@ import { cookieSecret, rateLimit } from "../lib/auth";
 import { filesHost } from "../lib/config";
 import { randomString, sign, verifyPassword, verifySignature } from "../lib/crypto";
 import { bundleFiles, consumeView, getItem, isExhausted, isExpired, isFileLike, purgeItem, type ItemRow } from "../lib/items";
-import { contentDisposition, isInlineSafe } from "../lib/mime";
+import { PDF_CSP, contentDisposition, isInlineSafe, isPdf } from "../lib/mime";
 import { BUNDLE_CSP, PAGE_CSP, PASTE_CSP, botPage, bundlePage, messagePage, pageText, passwordPage, pastePage, pickLang } from "../lib/pages";
 import { SLUG_PATTERN, normalizeSlug, slugPath } from "../lib/slug";
 import { isPreviewBot, recordVisit } from "../lib/stats";
@@ -311,8 +311,8 @@ async function serveFile(c: Context<AppEnv>, row: ItemRow, lastView: boolean, pr
   // Chrome's PDF viewer refuses to load in a sandboxed document, so PDFs get a non-sandbox CSP.
   headers.set(
     "Content-Security-Policy",
-    contentType.startsWith("application/pdf")
-      ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; object-src 'self'"
+    isPdf(contentType)
+      ? PDF_CSP
       : "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox",
   );
 

@@ -287,6 +287,7 @@ export async function renderPresentation(blob: Blob, host: HTMLElement, label: (
   const ids = [...pres.doc.getElementsByTagNameNS(NS.p, "sldId")].slice(0, MAX_SLIDES);
   const deck = document.createElement("div");
   deck.className = "deck";
+  deck.style.setProperty("--ratio", String(width / height)); // the slideshow fits slides to the screen
   host.append(deck);
 
   for (const [i, id] of ids.entries()) {
@@ -313,4 +314,5 @@ export async function renderPresentation(blob: Blob, host: HTMLElement, label: (
     figure.append(stage, caption);
     deck.append(figure);
   }
+  return deck;
 }

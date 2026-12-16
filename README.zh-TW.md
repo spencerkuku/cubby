@@ -12,7 +12,7 @@
 
 - **一個輸入框搞定**：貼網址、打文字或拖檔案進來都可以，它會判斷你要做什麼。
 - **短網址**：可以自訂短碼（中英文都可以，例如 `/我的連結`），建立後還能改目標網址，並記錄點擊統計。
-- **檔案分享**：預設每個檔案最大 5 GiB。大檔案會切成 50 MiB 的分段平行上傳，有進度條，失敗會自動重試。下載支援續傳（`Range`）和快取（`ETag`）；圖片、影片、音訊和 PDF 可以直接在瀏覽器預覽。
+- **檔案分享**：預設每個檔案最大 5 GiB。大檔案會切成 50 MiB 的分段平行上傳，有進度條，失敗會自動重試。下載支援續傳（`Range`）和快取（`ETag`）；圖片、影片、音訊和 PDF 可以直接在瀏覽器預覽。放錯檔案時可以直接更換，連結不變。
 - **文件線上預覽**：Word（`.docx`）、Excel（`.xlsx`、`.xls`、`.ods`、`.csv`）、PowerPoint（`.pptx`，簡化版）和文字／程式碼檔案，會在預覽頁直接顯示，旁邊有下載按鈕；PDF 使用瀏覽器內建的檢視器。轉換在訪客的瀏覽器內完成，檔案不會送到第三方服務。`curl` 等腳本仍會拿到原始檔，加上 `?raw` 也可以強制下載原始檔。
 - **文字貼文**：有語法高亮，也有純文字版本。
 - **每個項目都能加保護**：密碼、觀看次數上限、閱後即焚、到期時間、私人模式。
@@ -155,6 +155,17 @@ curl -T secret.zip -H "Authorization: Bearer $KEY" -H "X-Password: hunter2" \
 
 集合的密碼、到期時間和私人設定會套用到裡面所有檔案。設了觀看次數上限時，每開啟一次頁面算一次，該訪客在一小時內都能下載裡面的檔案。
 
+更換已上傳的檔案（放錯檔案時用，需要 full 權限）。連結、密碼、觀看次數、到期時間和統計都不變，只有內容、檔名和類型換成新的；集合裡的檔案也可以換。新檔案完整上傳之前，連結仍然提供舊檔案；上傳失敗或取消，舊檔案不受影響。
+
+```bash
+# 單一請求，最大約 90 MB。路徑不帶檔名的話會沿用原本的檔名
+curl -T fixed.pdf -H "Authorization: Bearer $KEY" https://go.example.com/api/items/<slug>/file/fixed.pdf
+```
+
+更大的檔案用分段，流程和上傳相同，只是路徑換成 `/api/items/:slug/file/uploads`：`POST` 開始、`PUT …/uploads/:partNumber?uploadId=…` 傳每一段、`POST …/uploads/complete` 完成、`DELETE …/uploads?uploadId=…` 取消。
+
+沒有密碼、到期時間和觀看次數上限的檔案，瀏覽器最多會快取一小時，所以已經開過舊檔案的訪客可能要過一陣子才會看到新的。
+
 ### 文字
 
 ```bash
@@ -171,6 +182,7 @@ curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
 | `GET` / `PATCH` / `DELETE` | `/api/items/:slug` | full |
 | `GET` | `/api/items/:slug/stats?days=30` | full |
 | `GET` | `/api/items/:slug/content`（擁有者下載，不計觀看次數） | full |
+| `PUT` | `/api/items/:slug/file/:name`（更換檔案內容） | full |
 | `GET` / `POST` / `DELETE` | `/api/inboxes`、`/api/inboxes/:id` | full |
 | `GET` / `POST` / `DELETE` | `/api/keys`、`/api/keys/:id` | 僅 admin |
 | `GET` / `POST` | `/api/export`、`/api/import` | 僅 admin |
@@ -200,7 +212,7 @@ curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
 - **匯入備份時會重新驗證**：套用跟建立項目相同的規則，被竄改的備份檔無法塞進不安全的連結。
 - `robots.txt` 禁止所有爬蟲，頁面也都標記為 `noindex`。
 
-想替後台再加一道鎖？可以把 `/admin*` 和 `/api/*` 放到 [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-public-app/) 後面（50 人以內免費）。如果有用 API key 從腳本上傳，記得把 `/api/upload`、`/api/files/*` 和 `/api/uploads/*` 排除在 Access 之外。
+想替後台再加一道鎖？可以把 `/admin*` 和 `/api/*` 放到 [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/configure-apps/self-hosted-public-app/) 後面（50 人以內免費）。如果有用 API key 從腳本上傳，記得把 `/api/upload`、`/api/files/*`、`/api/uploads/*` 和 `/api/items/*/file*` 排除在 Access 之外。
 
 ## 費用
 
