@@ -1,4 +1,5 @@
 import { fileKey, purgeItem, type ItemRow } from "./items";
+import { pruneVisits } from "./visits";
 
 const BATCH = 200;
 const PENDING_TTL_MS = 24 * 3600 * 1000;
@@ -53,6 +54,12 @@ export async function runCleanup(env: Env, now = Date.now()): Promise<{ items: n
     env.DB.prepare("DELETE FROM inboxes WHERE expires_at IS NOT NULL AND expires_at <= ?1").bind(now),
     env.DB.prepare("DELETE FROM stats WHERE day < ?1").bind(cutoff),
   ]);
+
+  try {
+    await pruneVisits(env, now);
+  } catch (err) {
+    console.error(JSON.stringify({ msg: "visit log cleanup failed", error: String(err) }));
+  }
 
   const summary = { items: dead.length, pending: stale.length };
   console.log(JSON.stringify({ msg: "cleanup", ...summary }));

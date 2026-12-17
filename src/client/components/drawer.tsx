@@ -5,6 +5,7 @@ import { bytes, dateTime, displayUrl, relative } from "../format";
 import { t } from "../i18n";
 import { previewableKind } from "../../shared/preview";
 import { uploadFile } from "../upload";
+import { VisitLog } from "./visits";
 import { CopyButton, Icon, Qr, downloadQr, kindLabel, toast, useAsync } from "./ui";
 
 function toLocalInput(ms: number | null): string {
@@ -465,6 +466,11 @@ export function Drawer({
         <section>
           <h3>{t.visits}</h3>
           <Stats slug={item.slug} />
+        </section>
+
+        <section>
+          <h3>{t.logTitle}</h3>
+          <VisitLog key={item.slug} slug={item.slug} since={item.createdAt} />
         </section>
 
         <section>

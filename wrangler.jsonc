@@ -25,7 +25,9 @@
     { "name": "AUTH_LIMITER", "namespace_id": "41001", "simple": { "limit": 10, "period": 60 } },
     { "name": "INBOX_LIMITER", "namespace_id": "41002", "simple": { "limit": 30, "period": 60 } },
     // Requests that authenticate with the admin token as a Bearer header (use API keys for automation).
-    { "name": "BEARER_LIMITER", "namespace_id": "41003", "simple": { "limit": 120, "period": 60 } }
+    { "name": "BEARER_LIMITER", "namespace_id": "41003", "simple": { "limit": 120, "period": 60 } },
+    // Requests for links that don't exist: an IP that keeps guessing is locked out for 10 minutes.
+    { "name": "LOOKUP_LIMITER", "namespace_id": "41004", "simple": { "limit": 30, "period": 60 } }
   ],
 
   // Hourly cleanup of expired / used-up items and abandoned uploads.

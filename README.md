@@ -18,6 +18,8 @@ Paste a URL and get a short link. Drop a file and get a link to it. Paste some t
 - **Protection on anything:** passwords, view limits, burn after reading, expiry dates, private mode.
 - **Upload links.** Send someone a link and they can upload files to you without an account. You set the file count, size limit and expiry.
 - **Visit analytics** per item: daily visits, countries, referrers and devices.
+- **Access log.** Every visit and download is recorded with the visitor's IP address, country, network and device, per link and across all links, searchable by IP.
+- **Bot protection.** Crawlers that identify themselves (search engines, AI crawlers, SEO scrapers, site copiers, headless browsers) are refused, every page is marked `noindex`, and an IP that keeps guessing links is locked out.
 - **API keys** scoped to "upload only" or "full", revocable per device.
 - **Ready-made integrations** for ShareX (`.sxcu` export), iOS Shortcuts and `curl`.
 - **QR codes** for every link.
@@ -181,6 +183,7 @@ curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
 | `GET` | `/api/items?kind=&q=&before=` | full |
 | `GET` / `PATCH` / `DELETE` | `/api/items/:slug` | full |
 | `GET` | `/api/items/:slug/stats?days=30` | full |
+| `GET` | `/api/visits?slug=&q=&before=&limit=` (access log; `q` matches an IP, slug or filename from its start) | full |
 | `GET` | `/api/items/:slug/content` (owner download, never counts a view) | full |
 | `PUT` | `/api/items/:slug/file/:name` (replace a file's content) | full |
 | `GET` / `POST` / `DELETE` | `/api/inboxes`, `/api/inboxes/:id` | full |
@@ -201,6 +204,8 @@ Public URLs:
 
 This is a single-owner tool: you deploy it, and only you (and your API keys) can create things. Visitors can only open what you share.
 
+- **Bots and scrapers are kept out, as far as an app can.** Requests whose `User-Agent` names a known crawler (Googlebot, GPTBot, ClaudeBot, AhrefsBot, Scrapy, headless Chrome and the like) get a 403 and show up in the access log as blocked. `robots.txt` disallows everything and every response carries `X-Robots-Tag: noindex`. More than 30 requests a minute for links that don't exist lock that IP (for IPv6, its /64) out of all links for 10 minutes. This is best-effort: lockouts are tracked per Cloudflare location and work most reliably on a custom domain. Random links are 6 characters by default; set `SLUG_LENGTH` higher to make guessing even less practical. Link previews in chat apps, `curl` and ShareX keep working. A bot that pretends to be a normal browser can't be told apart by the app, so protect anything sensitive with a password, an expiry, a view limit or private mode; on a custom domain you can also turn on Cloudflare's own bot protection for the zone.
+- **The access log stores IP addresses.** Each counted visit and download (not password prompts, `HEAD` requests or resumed ranges) is kept for 180 days with its IP address, country, network operator, device and `User-Agent`, visible only to you (dashboard → Access log, or in a link's details). IP addresses are personal data in many places; mention it in your own privacy notice if that applies to you.
 - **Uploaded files can't run code on your domain.** Only images, audio, video, PDF and plain text are shown in the browser. Everything else (HTML, SVG, JavaScript…) is forced to download. Every file is also served with `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. For full isolation, set `FILES_HOST` to a separate subdomain and add it as a second custom domain on the Worker. Files are then served only from that host.
 - **Login** uses an `HttpOnly`, `SameSite=Strict` session cookie, so page scripts can't read it. State-changing requests also require a custom header as a CSRF guard. Token checks are constant-time. Sessions are stateless: signing out clears the cookie in that browser, and rotating `ADMIN_TOKEN` signs out every browser.
 - **The dashboard** is served with a strict `Content-Security-Policy` (no inline scripts), `X-Frame-Options: DENY` and `nosniff`.

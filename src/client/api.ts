@@ -14,6 +14,7 @@ import type {
   PublicInbox,
   Session,
   UpdateItemRequest,
+  VisitList,
 } from "../shared/types";
 import { localizeError } from "./i18n";
 
@@ -61,6 +62,16 @@ export const api = {
     request<Item>(`/items/${encodeURIComponent(slug)}`, { method: "PATCH", body: body(patch) }),
   deleteItem: (slug: string) => request<void>(`/items/${encodeURIComponent(slug)}`, { method: "DELETE" }),
   stats: (slug: string, days = 30) => request<ItemStats>(`/items/${encodeURIComponent(slug)}/stats?days=${days}`),
+
+  visits: (params: { slug?: string; q?: string; before?: number; since?: number; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.slug) qs.set("slug", params.slug);
+    if (params.q) qs.set("q", params.q);
+    if (params.before) qs.set("before", String(params.before));
+    if (params.since) qs.set("since", String(params.since));
+    if (params.limit) qs.set("limit", String(params.limit));
+    return request<VisitList>(`/visits?${qs}`);
+  },
 
   createLink: (req: CreateLinkRequest) => request<Item>("/links", { method: "POST", body: body(req) }),
   createPaste: (req: CreatePasteRequest) => request<Item>("/pastes", { method: "POST", body: body(req) }),

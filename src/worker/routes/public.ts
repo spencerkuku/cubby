@@ -10,6 +10,7 @@ import { BUNDLE_CSP, PAGE_CSP, PASTE_CSP, botPage, bundlePage, messagePage, page
 import { SLUG_PATTERN, normalizeSlug, slugPath } from "../lib/slug";
 import { isPreviewBot, recordVisit } from "../lib/stats";
 import { serveViewer } from "../lib/viewer";
+import { assertNotLockedOut, isCrawler, logVisit, noteMiss } from "../lib/visits";
 import { previewableKind } from "../../shared/preview";
 
 export const publicRoutes = new Hono<AppEnv>();
@@ -30,6 +31,36 @@ function page(c: Context<AppEnv>, status: number, render: (nonce: string) => unk
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "no-referrer");
   return c.html(render(nonce) as string, status as 200);
+}
+
+// Nothing here is meant for search engines or scrapers. Crawlers that identify themselves are
+// refused outright (and logged when they asked for a real link); everything is marked noindex.
+publicRoutes.use("*", async (c, next) => {
+  if (isCrawler(c.req.header("user-agent"))) {
+    const slug = normalizeSlug(decodeSegment(c.req.path.split("/")[1] ?? ""));
+    if (SLUG_PATTERN.test(slug)) {
+      c.executionCtx.waitUntil(
+        getItem(c.env, slug).then((row) => (row && !row.bundle_slug ? logVisit(c.env, c.req.raw, row.slug, "blocked") : undefined)),
+      );
+    }
+    c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
+    const s = pageText(langOf(c));
+    return page(c, 403, (n) => messagePage(s.botTitle, s.botBody, n, langOf(c)));
+  }
+  await next();
+  try {
+    c.res.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  } catch {
+    // Immutable headers (a response passed through from elsewhere).
+  }
+});
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return "";
+  }
 }
 
 export const langOf = (c: Context<AppEnv>) => pickLang(c.req.header("cookie"), c.req.header("accept-language"));
@@ -78,10 +109,15 @@ async function hasGrant(c: Context<AppEnv>, slug: string): Promise<boolean> {
  * to visitors holding a grant (checked by the caller).
  */
 async function loadVisible(c: Context<AppEnv>, slug: string, bundleFile = false): Promise<ItemRow | Response> {
+  // Not a possible slug (favicon.ico and other browser noise): no lookup, and not a guess.
   if (!SLUG_PATTERN.test(normalizeSlug(slug))) return notFound(c);
+  await assertNotLockedOut(c.req.raw);
   const row = await getItem(c.env, slug);
   // A bundle's files have no link of their own: only /<bundle>/<file>, behind the bundle's rules.
-  if (!row || row.status !== "ready" || row.is_private || row.bundle_slug) return notFound(c);
+  if (!row || row.status !== "ready" || row.is_private || row.bundle_slug) {
+    await noteMiss(c.env, c.req.raw);
+    return notFound(c);
+  }
   if (row.kind === "bundle" && !isExpired(row) && isExhausted(row)) {
     // Kept until its grant period runs out (it then expires); the cron job removes it.
     if (!bundleFile) return gone(c);
@@ -178,6 +214,12 @@ async function handleVisit(c: Context<AppEnv>) {
     // The document viewer fetches `?raw` itself and passes on the page's original referrer.
     const viaViewer = c.req.query("raw") !== undefined ? c.req.header("x-viewer-referrer") : undefined;
     c.executionCtx.waitUntil(recordVisit(c.env, c.req.raw, slug, viaViewer || undefined));
+    c.executionCtx.waitUntil(
+      logVisit(c.env, c.req.raw, slug, row.kind === "file" ? "download" : "visit", {
+        filename: row.kind === "file" ? row.filename : null,
+        referrer: viaViewer || undefined,
+      }),
+    );
   }
   // This view used up the last one: delete after responding.
   const lastView = counts && isExhausted(row);
@@ -223,6 +265,7 @@ async function serveBundlePage(c: Context<AppEnv>, row: ItemRow) {
       c.executionCtx.waitUntil(consumeView(c.env, row.slug));
     }
     c.executionCtx.waitUntil(recordVisit(c.env, c.req.raw, row.slug));
+    c.executionCtx.waitUntil(logVisit(c.env, c.req.raw, row.slug, "visit"));
   }
   const files = await bundleFiles(c.env, row.slug);
   const nonce = randomString(16);
@@ -238,7 +281,10 @@ async function serveBundlePage(c: Context<AppEnv>, row: ItemRow) {
 async function serveBundleFile(c: Context<AppEnv>, bundle: ItemRow, rest: string) {
   const [fileSlug, ...more] = rest.split("/");
   const file = fileSlug ? await getItem(c.env, fileSlug) : null;
-  if (!file || file.bundle_slug !== bundle.slug || file.status !== "ready") return notFound(c);
+  if (!file || file.bundle_slug !== bundle.slug || file.status !== "ready") {
+    await noteMiss(c.env, c.req.raw);
+    return notFound(c);
+  }
 
   // A view-limited bundle's files are only for visitors who opened its page (and used a view).
   if (bundle.max_views !== null && !(await hasGrant(c, bundle.slug))) {
@@ -247,6 +293,12 @@ async function serveBundleFile(c: Context<AppEnv>, bundle: ItemRow, rest: string
   }
   if (more.length === 0 && wantsViewer(c) && previewableKind(file.filename, file.content_type, file.size)) {
     return serveViewer(c.env, c.req.url);
+  }
+  // Each download is logged under the bundle's link (resumed ranges are the same download).
+  const range = c.req.header("range");
+  if (c.req.method === "GET" && (!range || /^bytes=0-/.test(range))) {
+    const viaViewer = c.req.query("raw") !== undefined ? c.req.header("x-viewer-referrer") : undefined;
+    c.executionCtx.waitUntil(logVisit(c.env, c.req.raw, bundle.slug, "download", { filename: file.filename, referrer: viaViewer || undefined }));
   }
   const privateCache = bundle.max_views !== null || bundle.password_hash !== null || bundle.expires_at !== null;
   return serveFile(c, file, false, privateCache);
