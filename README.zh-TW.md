@@ -20,6 +20,7 @@
 - **點擊分析**：每個項目都有每日次數、國家、來源網站和裝置的統計。
 - **訪問紀錄**：每一次訪問和下載都會記下對方的 IP 位址、國家、網路業者和裝置；可以看單一連結的，也可以看全部並用 IP 搜尋。
 - **防 bot**：自稱是爬蟲的程式（搜尋引擎、AI 爬蟲、SEO 爬蟲、整站下載工具、無頭瀏覽器）一律拒絕，所有頁面都標成 `noindex`，一直亂猜連結的 IP 會被鎖住。
+- **Passkey 登入**：用 Face ID、指紋或裝置的螢幕鎖進後台，不必輸入管理員權杖；還能一鍵登出其他所有瀏覽器。
 - **API key**：分成「只能上傳」和「完整權限」兩種，每台裝置可以各自撤銷。
 - **現成的工具整合**：ShareX（匯出 `.sxcu` 設定檔）、iOS 捷徑和 `curl`。
 - **QR code**：每個連結都能產生。
@@ -53,11 +54,29 @@ openssl rand -hex 32 | npx wrangler secret put ADMIN_TOKEN
 npm run deploy
 ```
 
-打開 `https://<你的-worker>.workers.dev/admin`，用剛才設定的 token 登入。
+打開 `https://<你的-worker>.workers.dev/admin`，用剛才設定的 token 登入。之後不想再輸入 token 的話，可以[新增 passkey](#用-passkey-登入)。
 
 ### 使用自己的網域
 
 在 Cloudflare Dashboard 打開這個 Worker，進入 **Settings → Domains & Routes → Add → Custom domain**，加上例如 `go.example.com`。之後短網址就會是 `https://go.example.com/abc123`。
+
+## 用 passkey 登入
+
+管理員權杖刻意設得很長，所以在手機上、或在不是自己的電腦上很難輸入。只要新增一次 passkey，之後就能用 Face ID、指紋或裝置的螢幕鎖登入。不需要任何設定：每個部署都能用，`workers.dev` 和自訂網域都可以。
+
+1. 到 `/admin` 用管理員權杖登入。
+2. 打開 **設定 → Passkey**，取個名稱後按 **新增 passkey**，瀏覽器會問你要存在哪裡。
+3. 之後登入頁就會出現 **使用 passkey 登入**。
+
+補充說明：
+
+- **其他裝置**：存在 iCloud 鑰匙圈、Google 密碼管理員或其他會同步的密碼管理員裡的 passkey，在登入同一個帳號的所有裝置上都能用（清單上會標示「已同步」）。不會同步的話，就每台裝置各新增一個，最多 20 個。
+- **沒有 passkey 的電腦**：大部分瀏覽器可以改用手機驗證。選擇「使用手機或其他裝置」，再用手機掃描瀏覽器顯示的 QR code 即可。兩台裝置都要開啟藍牙。那台電腦上不會留下任何東西。
+- **Passkey 只屬於一個網址**：在 `your-worker.workers.dev` 新增的 passkey，在 `go.example.com` 不能用。打算用自訂網域的話，請先設定好網域再新增；之後才換網域的話，要在新網址重新新增。
+- **管理員權杖仍然有效**：所有 passkey 都遺失時要靠它登入，請把它存在安全的地方，例如密碼管理員。
+- **裝置遺失時**：在另一台裝置登入，到 **設定** 按 **登出其他所有瀏覽器**，並把那台裝置的 passkey 從清單移除。已同步的 passkey 在每台裝置上仍受該裝置的螢幕鎖保護。
+
+已經在使用 Cubby？[更新到新版本](#更新到新版本)後，設定頁就會出現 Passkey。它需要的資料庫變更會在部署時自動套用。
 
 ## 更新到新版本
 
@@ -106,7 +125,7 @@ npm run deploy           # 本機安裝：部署並套用新的 D1 migration
 
 自訂網域是在後台設定，不寫在 `wrangler.jsonc` 裡。第一次更新版本後，請確認 **Domains & Routes** 裡的網域都還在。
 
-Secret：用 `wrangler secret put ADMIN_TOKEN` 設定 `ADMIN_TOKEN`。更換它之後，所有瀏覽器都會被登出，已經輸入過的項目密碼也要重新輸入。
+Secret：用 `wrangler secret put ADMIN_TOKEN` 設定 `ADMIN_TOKEN`。更換它之後，所有瀏覽器都會被登出，已經輸入過的項目密碼也要重新輸入。Passkey 不受影響，所以如果是因為懷疑有人闖入才更換，請一併檢查 **設定 → Passkey**，把不認得的移除。
 
 ## API
 
@@ -207,7 +226,8 @@ curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
 - **盡可能擋掉 bot 和爬蟲**：`User-Agent` 自稱是已知爬蟲的請求（Googlebot、GPTBot、ClaudeBot、AhrefsBot、Scrapy、無頭 Chrome 等）會收到 403，並在訪問紀錄裡標成「已擋下」。`robots.txt` 禁止所有爬取，每個回應都帶 `X-Robots-Tag: noindex`。同一個 IP（IPv6 以 /64 計）一分鐘內請求超過 30 個不存在的連結，就會被鎖 10 分鐘、任何連結都打不開。這是盡力而為的防護：鎖定狀態是各個 Cloudflare 機房各自記錄的，用自己的網域時最可靠。隨機短碼預設 6 個字元，把 `SLUG_LENGTH` 調大可以讓亂猜更不可行。聊天軟體的連結預覽、`curl` 和 ShareX 不受影響。偽裝成一般瀏覽器的 bot，程式本身分辨不出來，所以敏感的內容請加上密碼、到期時間、觀看次數上限或設成私人；用自己的網域時，也可以在 Cloudflare 後台替該網域開啟內建的 bot 防護。
 - **訪問紀錄會儲存 IP 位址**：每一次計入的訪問和下載（不含密碼頁、`HEAD` 請求和續傳的區段）會連同 IP 位址、國家、網路業者、裝置和 `User-Agent` 保留 180 天，只有你看得到（後台「訪問紀錄」，或各連結的詳細資料）。IP 位址在許多地區屬於個人資料，有需要的話請在你自己的隱私說明裡提到。
 - **上傳的檔案無法在你的網域上執行程式碼**：只有圖片、音訊、影片、PDF 和純文字會在瀏覽器顯示，其他類型（HTML、SVG、JavaScript…）一律強制下載。每個檔案回應都會帶 `X-Content-Type-Options: nosniff` 和沙箱化的 `Content-Security-Policy`。如果要完全隔離，可以把 `FILES_HOST` 設成另一個子網域，並把它也加成這個 Worker 的 custom domain，檔案就只會從那個網域提供。
-- **登入**：使用 `HttpOnly`、`SameSite=Strict` 的 session cookie，網頁上的 JS 讀不到。會改變資料的請求還要帶自訂 header 來防 CSRF。Token 比對採用固定時間比較，避免時間差攻擊。Session 不存在伺服器端：登出只會清掉該瀏覽器的 cookie；要讓所有瀏覽器登出，請更換 `ADMIN_TOKEN`。
+- **登入**：使用 `HttpOnly`、`SameSite=Strict` 的 session cookie，網頁上的 JS 讀不到。會改變資料的請求還要帶自訂 header 來防 CSRF。Token 比對採用固定時間比較，避免時間差攻擊。Session 有效 30 天，持續使用時會自動延長。登出只會清掉該瀏覽器的 cookie；**設定 → 登出其他所有瀏覽器** 可以一次結束其他所有 session，更換 `ADMIN_TOKEN` 也有同樣效果。
+- **Passkey**：依照 WebAuthn 標準實作，伺服器只儲存公鑰。每次登入都必須在裝置上用生物辨識或螢幕鎖確認，而且綁定你後台的確切網址（仿冒的釣魚網站拿不到任何可用的東西），並回應一個 5 分鐘內有效、只能用一次的挑戰值。只有管理員能新增或移除 passkey（API key 不行），備份檔也不會包含 passkey。管理員權杖仍然有效並作為備援，所以請維持夠長的隨機字串。
 - **管理後台**：回應帶有嚴格的 `Content-Security-Policy`（不允許行內腳本）、`X-Frame-Options: DENY` 和 `nosniff`。
 - **項目密碼**：用 PBKDF2-SHA256（十萬次迭代）雜湊後儲存。輸入密碼、登入、透過收件連結上傳，以及用 `Bearer` 標頭帶管理員權杖的請求，都有依 IP 的速率限制。腳本請改用 API key，不要用管理員權杖。
 - **短網址**：目標只接受 `http(s)`，也不能指回短網址服務本身。

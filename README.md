@@ -20,6 +20,7 @@ Paste a URL and get a short link. Drop a file and get a link to it. Paste some t
 - **Visit analytics** per item: daily visits, countries, referrers and devices.
 - **Access log.** Every visit and download is recorded with the visitor's IP address, country, network and device, per link and across all links, searchable by IP.
 - **Bot protection.** Crawlers that identify themselves (search engines, AI crawlers, SEO scrapers, site copiers, headless browsers) are refused, every page is marked `noindex`, and an IP that keeps guessing links is locked out.
+- **Passkey sign-in.** Open the dashboard with Face ID, a fingerprint or your screen lock instead of typing the admin token, and sign out every other browser with one click.
 - **API keys** scoped to "upload only" or "full", revocable per device.
 - **Ready-made integrations** for ShareX (`.sxcu` export), iOS Shortcuts and `curl`.
 - **QR codes** for every link.
@@ -53,11 +54,29 @@ openssl rand -hex 32 | npx wrangler secret put ADMIN_TOKEN
 npm run deploy
 ```
 
-Open `https://<your-worker>.workers.dev/admin` and sign in with the token.
+Open `https://<your-worker>.workers.dev/admin` and sign in with the token. To skip the token from then on, [add a passkey](#sign-in-with-a-passkey).
 
 ### Use your own domain
 
 In the Cloudflare dashboard, open the Worker → **Settings → Domains & Routes → Add → Custom domain**, for example `go.example.com`. Short links take the shape `https://go.example.com/abc123`.
+
+## Sign in with a passkey
+
+The admin token is long on purpose, which makes it painful to type on a phone or on a computer that isn't yours. Add a passkey once and you sign in with Face ID, a fingerprint or your device's screen lock from then on. There is nothing to configure: it works on every deployment, on `workers.dev` and on your own domain.
+
+1. Sign in at `/admin` with the admin token.
+2. Open **Settings → Passkeys**, give the passkey a name and choose **Add a passkey**. Your browser asks where to save it.
+3. From now on the sign-in page shows **Sign in with a passkey**.
+
+Good to know:
+
+- **Your other devices.** A passkey saved to iCloud Keychain, Google Password Manager or another password manager that syncs is available on every device signed in to that account (the list shows it as *Synced*). Otherwise add one passkey per device, up to 20.
+- **A computer that has no passkey.** Most browsers let you use your phone instead: choose the option to use a phone or another device and scan the QR code the browser shows. Both devices need Bluetooth turned on. Nothing is stored on that computer.
+- **A passkey belongs to one address.** One added on `your-worker.workers.dev` does not work on `go.example.com`. If you plan to use your own domain, set it up first; if you move later, add your passkeys again on the new address.
+- **The admin token keeps working.** It is your way back in if you lose every passkey, so keep it somewhere safe such as a password manager.
+- **Lost a device?** Sign in elsewhere, open **Settings**, choose **Sign out all other browsers**, and remove that device's passkey from the list. A synced passkey stays protected by the screen lock of each device it is on.
+
+Already running Cubby? [Update](#updating) and passkeys appear in Settings. The database change they need is applied by the deploy itself.
 
 ## Updating
 
@@ -106,7 +125,7 @@ File links then look like `https://f.example.com/abc123`; old links on the main 
 
 Custom domains are set in the dashboard, not in `wrangler.jsonc`. After your first update, check that they are still listed under **Domains & Routes**.
 
-Secrets: set `ADMIN_TOKEN` with `wrangler secret put ADMIN_TOKEN`. Rotating it signs out every browser and invalidates every password unlock.
+Secrets: set `ADMIN_TOKEN` with `wrangler secret put ADMIN_TOKEN`. Rotating it signs out every browser and invalidates every password unlock. Passkeys keep working, so if you rotate it because someone may have got in, also check **Settings → Passkeys** and remove any you don't recognise.
 
 ## API
 
@@ -207,7 +226,8 @@ This is a single-owner tool: you deploy it, and only you (and your API keys) can
 - **Bots and scrapers are kept out, as far as an app can.** Requests whose `User-Agent` names a known crawler (Googlebot, GPTBot, ClaudeBot, AhrefsBot, Scrapy, headless Chrome and the like) get a 403 and show up in the access log as blocked. `robots.txt` disallows everything and every response carries `X-Robots-Tag: noindex`. More than 30 requests a minute for links that don't exist lock that IP (for IPv6, its /64) out of all links for 10 minutes. This is best-effort: lockouts are tracked per Cloudflare location and work most reliably on a custom domain. Random links are 6 characters by default; set `SLUG_LENGTH` higher to make guessing even less practical. Link previews in chat apps, `curl` and ShareX keep working. A bot that pretends to be a normal browser can't be told apart by the app, so protect anything sensitive with a password, an expiry, a view limit or private mode; on a custom domain you can also turn on Cloudflare's own bot protection for the zone.
 - **The access log stores IP addresses.** Each counted visit and download (not password prompts, `HEAD` requests or resumed ranges) is kept for 180 days with its IP address, country, network operator, device and `User-Agent`, visible only to you (dashboard → Access log, or in a link's details). IP addresses are personal data in many places; mention it in your own privacy notice if that applies to you.
 - **Uploaded files can't run code on your domain.** Only images, audio, video, PDF and plain text are shown in the browser. Everything else (HTML, SVG, JavaScript…) is forced to download. Every file is also served with `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. For full isolation, set `FILES_HOST` to a separate subdomain and add it as a second custom domain on the Worker. Files are then served only from that host.
-- **Login** uses an `HttpOnly`, `SameSite=Strict` session cookie, so page scripts can't read it. State-changing requests also require a custom header as a CSRF guard. Token checks are constant-time. Sessions are stateless: signing out clears the cookie in that browser, and rotating `ADMIN_TOKEN` signs out every browser.
+- **Login** uses an `HttpOnly`, `SameSite=Strict` session cookie, so page scripts can't read it. State-changing requests also require a custom header as a CSRF guard. Token checks are constant-time. A session lasts 30 days and is renewed while you keep using it. Signing out clears the cookie in that browser; **Settings → Sign out all other browsers** ends every other session at once, and so does rotating `ADMIN_TOKEN`.
+- **Passkeys** follow the WebAuthn standard, and the server stores only public keys. Every sign-in has to be confirmed on the device with biometrics or its screen lock, is tied to the exact address of your dashboard (a look-alike phishing site gets nothing it can use), and answers a one-time challenge that expires after 5 minutes. Only the admin can add or remove passkeys (API keys can't), and passkeys are never part of a backup file. The admin token stays valid as the fallback, so keep it long and random.
 - **The dashboard** is served with a strict `Content-Security-Policy` (no inline scripts), `X-Frame-Options: DENY` and `nosniff`.
 - **Passwords** on items are hashed with PBKDF2-SHA256 (100k iterations). Password attempts, logins, upload-link uploads and requests that use the admin token as a `Bearer` header are rate-limited per IP. Use API keys, not the admin token, for scripts.
 - **Short links** only accept `http(s)` destinations and can't point back at the shortener.
