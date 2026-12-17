@@ -441,7 +441,10 @@ api.delete("/inboxes/:id", requireAuth("full"), async (c) => {
 // --- Export / import ------------------------------------------------------
 
 api.get("/export", requireAuth("admin"), async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT * FROM items WHERE status = 'ready' ORDER BY created_at").all<ItemRow>();
+  // A bundle comes before its files even when they share a timestamp: import needs it first.
+  const { results } = await c.env.DB.prepare(
+    "SELECT * FROM items WHERE status = 'ready' ORDER BY created_at, bundle_slug IS NOT NULL",
+  ).all<ItemRow>();
   const items: ExportFile["items"] = [];
   for (const row of results) {
     const entry: ExportFile["items"][number] = { ...toItem(row, c.env, c.req.url), passwordHash: row.password_hash, bundleSlug: row.bundle_slug };
