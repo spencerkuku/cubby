@@ -42,7 +42,7 @@ function usePath() {
   return [path, navigate] as const;
 }
 
-function Dashboard({ config, onLogout }: { config: PublicConfig; onLogout: () => void }) {
+function Dashboard({ config, onLogout, onConfigChange }: { config: PublicConfig; onLogout: () => void; onConfigChange: () => void }) {
   const [path, navigate] = usePath();
   const route = routeFromPath(path);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -100,7 +100,7 @@ function Dashboard({ config, onLogout }: { config: PublicConfig; onLogout: () =>
       {route === "inboxes" && <InboxesPage onShowReceived={() => navigate("/admin/received")} />}
       {route === "log" && <LogPage />}
       {route === "keys" && <KeysPage config={config} />}
-      {route === "settings" && <SettingsPage config={config} />}
+      {route === "settings" && <SettingsPage config={config} onPasskeysChange={onConfigChange} />}
     </div>
   );
 }
@@ -115,8 +115,10 @@ export function App() {
 
   const refresh = () => api.session().then(setSession, (e: Error) => setError(e.message));
 
+  const loadConfig = () => api.config().then(setConfig, (e: Error) => setError(e.message));
+
   useEffect(() => {
-    api.config().then(setConfig, (e: Error) => setError(e.message));
+    void loadConfig();
     if (!inboxId) void refresh();
   }, []);
 
@@ -134,9 +136,9 @@ export function App() {
       {inboxId ? (
         <InboxPage id={inboxId} config={config} />
       ) : !session ? null : session.authenticated ? (
-        <Dashboard config={config} onLogout={() => setSession({ authenticated: false, via: null, scope: null })} />
+        <Dashboard config={config} onLogout={() => setSession({ authenticated: false, via: null, scope: null })} onConfigChange={loadConfig} />
       ) : (
-        <Login onLogin={refresh} />
+        <Login onLogin={refresh} passkeys={config.passkeys} />
       )}
       <ToastHost />
     </>

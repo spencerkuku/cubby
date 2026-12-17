@@ -23,7 +23,7 @@ export function bases(env: Env, requestUrl: string): { publicBase: string; files
   return { publicBase, filesBase };
 }
 
-export function publicConfig(env: Env, requestUrl: string): PublicConfig {
+export function publicConfig(env: Env, requestUrl: string, passkeys: boolean): PublicConfig {
   return {
     name: APP_NAME,
     ...bases(env, requestUrl),
@@ -31,5 +31,6 @@ export function publicConfig(env: Env, requestUrl: string): PublicConfig {
     partSize: PART_SIZE,
     singleUploadMax: SINGLE_UPLOAD_MAX,
     pasteMax: PASTE_MAX,
+    passkeys,
   };
 }

@@ -53,6 +53,7 @@ export async function runCleanup(env: Env, now = Date.now()): Promise<{ items: n
   await env.DB.batch([
     env.DB.prepare("DELETE FROM inboxes WHERE expires_at IS NOT NULL AND expires_at <= ?1").bind(now),
     env.DB.prepare("DELETE FROM stats WHERE day < ?1").bind(cutoff),
+    env.DB.prepare("DELETE FROM auth_challenges WHERE expires_at <= ?1").bind(now),
   ]);
 
   try {

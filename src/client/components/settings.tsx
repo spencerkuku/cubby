@@ -3,9 +3,10 @@ import type { ImportResult, PublicConfig } from "../../shared/types";
 import { api } from "../api";
 import { bytes } from "../format";
 import { t } from "../i18n";
+import { PasskeysPanel, SignOutEverywherePanel } from "./passkeys";
 import { Icon } from "./ui";
 
-export function SettingsPage({ config }: { config: PublicConfig }) {
+export function SettingsPage({ config, onPasskeysChange }: { config: PublicConfig; onPasskeysChange: () => void }) {
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,6 +28,9 @@ export function SettingsPage({ config }: { config: PublicConfig }) {
     <>
       <h1 class="page-title">{t.navSettings}</h1>
       <p class="page-lede">{t.settingsLede}</p>
+
+      <PasskeysPanel onChange={onPasskeysChange} />
+      <SignOutEverywherePanel />
 
       <div class="panel">
         <h2>{t.backUp}</h2>

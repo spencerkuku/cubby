@@ -25,6 +25,11 @@ describe("access control", () => {
       ["POST", "/api/inboxes"],
       ["GET", "/api/export"],
       ["POST", "/api/import"],
+      ["GET", "/api/passkeys"],
+      ["POST", "/api/passkeys/options"],
+      ["POST", "/api/passkeys"],
+      ["DELETE", "/api/passkeys/x"],
+      ["POST", "/api/session/revoke-all"],
     ];
     for (const [method, path] of routes) {
       const res = await call(path, { method, token: null, body: method === "GET" || method === "DELETE" ? undefined : "{}" });
@@ -41,6 +46,10 @@ describe("access control", () => {
       ["GET", "/api/keys"],
       ["POST", "/api/keys"],
       ["POST", "/api/import"],
+      ["GET", "/api/passkeys"],
+      ["POST", "/api/passkeys/options"],
+      ["POST", "/api/passkeys"],
+      ["POST", "/api/session/revoke-all"],
     ]) {
       const res = await call(path!, { method, token: key, body: method === "POST" ? "{}" : undefined });
       expect(res.status, `${method} ${path}`).toBe(403);

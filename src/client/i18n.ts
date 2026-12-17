@@ -24,6 +24,9 @@ const en = {
   signingIn: "Signing in…",
   loginHelp: "Enter the admin token you set with",
   adminToken: "Admin token",
+  passkeySignIn: "Sign in with a passkey",
+  passkeyWaiting: "Waiting for your device…",
+  orUseToken: "or use the admin token",
 
   // Common
   copy: "Copy",
@@ -255,7 +258,31 @@ const en = {
   largerThanLimit: (limit: string) => `Larger than the ${limit} limit`,
 
   // Settings
-  settingsLede: "Back up your links and text, or move them to another deployment.",
+  settingsLede: "Choose how you sign in, back up your links and text, or move them to another deployment.",
+  passkeys: "Passkeys",
+  passkeysHelp:
+    "Sign in with Face ID, a fingerprint or your device's screen lock instead of typing the admin token. A passkey saved to iCloud Keychain or Google Password Manager is available on your other devices too.",
+  passkeyDomainNote: (host: string) =>
+    `A passkey only works on the address it was added on (${host}). If you move the dashboard to another domain, add your passkeys again there. The admin token keeps working, so you can always get back in with it.`,
+  passkeyNamePlaceholder: "e.g. My iPhone",
+  addPasskey: "Add a passkey",
+  passkeyAdding: "Follow your device's prompt…",
+  passkeyAdded: "Passkey added",
+  passkeyRemoved: "Passkey removed",
+  noPasskeys: "No passkeys yet. Add one on this device and next time you can sign in here without the token.",
+  passkeySynced: "Synced",
+  passkeySingleDevice: "One device",
+  passkeyOtherHost: (host: string) => `Only works on ${host}`,
+  passkeyAddedOn: "Added",
+  passkeyUnsupported: "This browser can't use passkeys. Use a current version of Safari, Chrome, Edge or Firefox over HTTPS.",
+  passkeyCancelled: "The passkey prompt was cancelled or timed out. Try again.",
+  passkeyExists: "This device already has a passkey for this dashboard.",
+  signOutEverywhere: "Sign out everywhere",
+  signOutEverywhereHelp:
+    "Signs out every browser except this one. Use it when a device is lost or you signed in somewhere you don't trust. If that device holds a passkey of its own, remove that passkey above as well.",
+  signOutOthers: "Sign out all other browsers",
+  confirmSignOutOthers: "Sign them out?",
+  signedOutOthers: "All other browsers were signed out",
   backUp: "Back up",
   backUpHelp: "Downloads every link and text paste, with their settings, as one JSON file. Uploaded files stay in R2 and are listed but not included.",
   downloadBackup: "Download backup",
@@ -272,7 +299,7 @@ const en = {
   largeUploadsValue: (over: string, part: string) => `Files over ${over} upload in ${part} parts`,
   changeVarsA: "Change these in the Cloudflare dashboard:",
   changeVarsPath: "Worker → Settings → Variables and Secrets",
-  changeVarsC: ". They are kept when you update. To sign out every browser, rotate",
+  changeVarsC: ". They are kept when you update. To change the admin token, update",
   period: ".",
 
   // Errors (shown instead of the API's English text where we recognise it)
@@ -280,6 +307,11 @@ const en = {
   errUploadNetwork: "Network error during upload.",
   errUploadCancelled: "Upload cancelled.",
   errWrongToken: "Wrong admin token.",
+  errPasskeyFailed: "That passkey couldn't be verified. Try again, or use the admin token.",
+  errPasskeyExpired: "The passkey request took too long. Try again.",
+  errPasskeyGone: "This passkey is no longer registered here. Sign in with the admin token and add it again.",
+  errNoPasskey: "No passkey is set up for this address. Sign in with the admin token.",
+  errPasskeyLimit: "You've reached the passkey limit. Remove one first.",
   errTooMany: "Too many attempts. Please wait a minute and try again.",
   errSignedOut: "Your session has ended. Reload the page and sign in again.",
   errSlugTaken: (slug: string) => `The slug "${slug}" is already taken.`,
@@ -311,6 +343,9 @@ const zhTW: Dict = {
   signingIn: "登入中…",
   loginHelp: "輸入你用這個指令設定的管理員權杖：",
   adminToken: "管理員權杖",
+  passkeySignIn: "使用 passkey 登入",
+  passkeyWaiting: "等待裝置驗證…",
+  orUseToken: "或使用管理員權杖",
 
   copy: "複製",
   linkCopied: "已複製連結",
@@ -529,7 +564,29 @@ const zhTW: Dict = {
   inboxPrivacy: "你在這裡上傳的檔案，只有這個連結的擁有者看得到。",
   largerThanLimit: (limit) => `超過 ${limit} 的上限`,
 
-  settingsLede: "備份你的連結與文字，或搬到另一個部署。",
+  settingsLede: "設定登入方式、備份你的連結與文字，或搬到另一個部署。",
+  passkeys: "Passkey",
+  passkeysHelp: "用 Face ID、指紋或裝置的螢幕鎖登入，不必輸入管理員權杖。存在 iCloud 鑰匙圈或 Google 密碼管理員的 passkey，在你的其他裝置上也能使用。",
+  passkeyDomainNote: (host) =>
+    `Passkey 只能在新增它的網址（${host}）使用。如果後台搬到另一個網域，請在新網域重新新增。管理員權杖仍然有效，隨時可以用它登入。`,
+  passkeyNamePlaceholder: "例如：我的 iPhone",
+  addPasskey: "新增 passkey",
+  passkeyAdding: "請依照裝置的提示操作…",
+  passkeyAdded: "已新增 passkey",
+  passkeyRemoved: "已移除 passkey",
+  noPasskeys: "還沒有 passkey。在這台裝置新增一個，下次就能不用權杖直接登入。",
+  passkeySynced: "已同步",
+  passkeySingleDevice: "單一裝置",
+  passkeyOtherHost: (host) => `只能在 ${host} 使用`,
+  passkeyAddedOn: "新增時間",
+  passkeyUnsupported: "這個瀏覽器無法使用 passkey。請用新版的 Safari、Chrome、Edge 或 Firefox，並透過 HTTPS 開啟。",
+  passkeyCancelled: "Passkey 驗證已取消或逾時，請再試一次。",
+  passkeyExists: "這台裝置已經有這個後台的 passkey。",
+  signOutEverywhere: "登出所有裝置",
+  signOutEverywhereHelp: "登出這個瀏覽器以外的所有瀏覽器。裝置遺失，或曾在不信任的地方登入時使用。如果那台裝置上有它自己的 passkey，也請在上方一併移除。",
+  signOutOthers: "登出其他所有瀏覽器",
+  confirmSignOutOthers: "確定登出？",
+  signedOutOthers: "已登出其他所有瀏覽器",
   backUp: "備份",
   backUpHelp: "把所有連結與文字分享（含設定）下載成一個 JSON 檔。上傳的檔案仍存放在 R2，備份中只會列出，不會包含檔案內容。",
   downloadBackup: "下載備份",
@@ -545,13 +602,18 @@ const zhTW: Dict = {
   largeUploadsValue: (over, part) => `超過 ${over} 的檔案會以每段 ${part} 分段上傳`,
   changeVarsA: "可在 Cloudflare 後台修改這些設定：",
   changeVarsPath: "Worker → Settings → Variables and Secrets",
-  changeVarsC: "，更新版本時會保留。若要讓所有瀏覽器登出，請更換",
+  changeVarsC: "，更新版本時會保留。要更換管理員權杖，請修改",
   period: "。",
 
   errNetwork: "網路錯誤，請檢查連線後再試一次。",
   errUploadNetwork: "上傳時發生網路錯誤。",
   errUploadCancelled: "已取消上傳。",
   errWrongToken: "管理員權杖錯誤。",
+  errPasskeyFailed: "無法驗證這個 passkey。請再試一次，或改用管理員權杖。",
+  errPasskeyExpired: "Passkey 驗證逾時，請再試一次。",
+  errPasskeyGone: "這個 passkey 已不在這裡的清單中。請用管理員權杖登入後重新新增。",
+  errNoPasskey: "這個網址沒有設定 passkey，請用管理員權杖登入。",
+  errPasskeyLimit: "Passkey 數量已達上限，請先移除一個。",
   errTooMany: "嘗試次數太多，請稍候一分鐘再試。",
   errSignedOut: "登入已失效，請重新整理頁面並再次登入。",
   errSlugTaken: (slug) => `短碼「${slug}」已被使用。`,
@@ -625,6 +687,12 @@ export function localizeError(status: number, message: string): string {
   if (status === 429) return t.errTooMany;
   let m: RegExpMatchArray | null;
   if (/^Wrong admin token/.test(message)) return t.errWrongToken;
+  if (/^Passkey verification failed/.test(message)) return t.errPasskeyFailed;
+  if (/^This passkey request has expired/.test(message)) return t.errPasskeyExpired;
+  if (/^This passkey isn't registered here/.test(message)) return t.errPasskeyGone;
+  if (/^No passkey is set up/.test(message)) return t.errNoPasskey;
+  if (/^This passkey is already registered/.test(message)) return t.passkeyExists;
+  if (/^You can have at most \d+ passkeys/.test(message)) return t.errPasskeyLimit;
   if (status === 401) return t.errSignedOut;
   if ((m = message.match(/^The slug "(.+)" is already taken/))) return t.errSlugTaken(m[1]!);
   if ((m = message.match(/^"(.+)" is reserved/))) return t.errReserved(m[1]!);

@@ -185,12 +185,62 @@ export interface PublicConfig {
   partSize: number;
   singleUploadMax: number;
   pasteMax: number;
+  /** Whether a passkey is registered for the address the dashboard is opened on. */
+  passkeys: boolean;
 }
 
 export interface Session {
   authenticated: boolean;
   via: "session" | "admin-token" | "api-key" | null;
   scope: ApiKeyScope | "admin" | null;
+}
+
+/** A passkey that can sign in to the dashboard. Binary fields elsewhere are base64url strings. */
+export interface Passkey {
+  id: string;
+  name: string;
+  /** Hostname it was registered on; it only works there. */
+  rpId: string;
+  /** Backed up by the authenticator (iCloud Keychain, Google Password Manager…), so it survives losing the device. */
+  synced: boolean;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
+export interface PasskeyRegistrationOptions {
+  challenge: string;
+  rp: { id: string; name: string };
+  user: { id: string; name: string; displayName: string };
+  pubKeyCredParams: { type: "public-key"; alg: number }[];
+  excludeCredentials: { type: "public-key"; id: string }[];
+  authenticatorSelection: { residentKey: "required"; requireResidentKey: true; userVerification: "required" };
+  attestation: "none";
+  timeout: number;
+}
+
+export interface PasskeyRegistration {
+  name: string;
+  id: string;
+  clientDataJSON: string;
+  authenticatorData: string;
+  /** SubjectPublicKeyInfo, as the browser's getPublicKey() returns it. */
+  publicKey: string;
+  /** COSE algorithm, as the browser's getPublicKeyAlgorithm() returns it. */
+  alg: number;
+}
+
+export interface PasskeyLoginOptions {
+  challenge: string;
+  rpId: string;
+  userVerification: "required";
+  timeout: number;
+}
+
+export interface PasskeyAssertion {
+  id: string;
+  clientDataJSON: string;
+  authenticatorData: string;
+  signature: string;
 }
 
 export interface ExportFile {
