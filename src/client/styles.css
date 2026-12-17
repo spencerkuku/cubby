@@ -1175,6 +1175,30 @@ button.visit-ip:hover {
   gap: 12px;
 }
 
+.login-passkey {
+  width: 100%;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.login-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 14px;
+  font-size: 13px;
+  color: var(--ink-3, var(--ink-2));
+}
+
+.login-or::before,
+.login-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line, currentColor);
+  opacity: 0.6;
+}
+
 .inbox-page {
   width: 100%;
   max-width: 620px;

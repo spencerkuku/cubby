@@ -10,6 +10,11 @@ import type {
   Item,
   ItemList,
   ItemStats,
+  Passkey,
+  PasskeyAssertion,
+  PasskeyLoginOptions,
+  PasskeyRegistration,
+  PasskeyRegistrationOptions,
   PublicConfig,
   PublicInbox,
   Session,
@@ -48,6 +53,14 @@ export const api = {
   session: () => request<Session>("/session"),
   login: (token: string) => request<Session>("/session", { method: "POST", body: body({ token }) }),
   logout: () => request<void>("/session", { method: "DELETE" }),
+  signOutEverywhere: () => request<void>("/session/revoke-all", { method: "POST" }),
+
+  passkeys: () => request<Passkey[]>("/passkeys"),
+  passkeyOptions: () => request<PasskeyRegistrationOptions>("/passkeys/options", { method: "POST" }),
+  createPasskey: (req: PasskeyRegistration) => request<Passkey>("/passkeys", { method: "POST", body: body(req) }),
+  deletePasskey: (id: string) => request<void>(`/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  passkeyLoginOptions: () => request<PasskeyLoginOptions>("/passkeys/login/options", { method: "POST" }),
+  passkeyLogin: (req: PasskeyAssertion) => request<Session>("/passkeys/login", { method: "POST", body: body(req) }),
 
   items: (params: { kind?: string; q?: string; before?: number | null; inbox?: boolean }) => {
     const qs = new URLSearchParams();

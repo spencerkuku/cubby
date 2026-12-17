@@ -6,6 +6,8 @@ import { HttpError } from "./errors";
 
 export const SESSION_COOKIE = "cubby_session";
 const SESSION_TTL_SECONDS = 30 * 24 * 3600;
+/** A session in use is re-issued once it is this old, so a device you keep using stays signed in. */
+const SESSION_RENEW_AFTER_MS = 24 * 3600 * 1000;
 export const API_KEY_PREFIX = "cubby_";
 
 /** Every state-changing request that authenticates with the session cookie must send this header. */
@@ -23,9 +25,39 @@ export function adminToken(env: Env): string {
 /** Signing secret for cookies. Rotating ADMIN_TOKEN invalidates every session and unlock cookie. */
 export const cookieSecret = (env: Env) => `cookie:${adminToken(env)}`;
 
-export async function createSession(c: Context<AppEnv>): Promise<void> {
+/**
+ * Raised by "Sign out everywhere". A session is signed together with the value current when it
+ * was issued, so raising it invalidates every older session at once.
+ */
+export async function sessionEpoch(env: Env): Promise<number> {
+  let row: { value: string } | null;
+  try {
+    row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'session_epoch'").first<{ value: string }>();
+  } catch (err) {
+    // Code deployed before its migration ran: nothing can have been revoked yet, and signing in must keep working.
+    if (!isMissingTable(err)) throw err;
+    row = null;
+  }
+  const n = Number(row?.value ?? 0);
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/** True for D1's error when a table from a migration that hasn't been applied yet is queried. */
+export const isMissingTable = (err: unknown) => /no such table/i.test(String((err as Error)?.message ?? err));
+
+export async function revokeAllSessions(env: Env): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO settings (key, value) VALUES ('session_epoch', '1')
+     ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)`,
+  ).run();
+}
+
+// Epoch 0 keeps the original message, so sessions issued before this existed stay valid.
+const sessionMessage = (exp: number, epoch: number) => (epoch ? `session:${exp}:${epoch}` : `session:${exp}`);
+
+export async function createSession(c: Context<AppEnv>, epoch?: number): Promise<void> {
   const exp = Date.now() + SESSION_TTL_SECONDS * 1000;
-  const sig = await sign(cookieSecret(c.env), `session:${exp}`);
+  const sig = await sign(cookieSecret(c.env), sessionMessage(exp, epoch ?? (await sessionEpoch(c.env))));
   setCookie(c, SESSION_COOKIE, `${exp}.${sig}`, {
     httpOnly: true,
     secure: true,
@@ -39,12 +71,14 @@ export function clearSession(c: Context<AppEnv>): void {
   deleteCookie(c, SESSION_COOKIE, { path: "/", secure: true });
 }
 
-async function sessionValid(env: Env, value: string | undefined): Promise<boolean> {
-  if (!value) return false;
+/** The session's expiry and epoch if the cookie is valid, otherwise null. */
+async function readSession(env: Env, value: string | undefined): Promise<{ exp: number; epoch: number } | null> {
+  if (!value) return null;
   const [expStr, sig] = value.split(".");
   const exp = Number(expStr);
-  if (!sig || !Number.isFinite(exp) || exp < Date.now()) return false;
-  return verifySignature(cookieSecret(env), `session:${exp}`, sig);
+  if (!sig || !Number.isFinite(exp) || exp < Date.now()) return null;
+  const epoch = await sessionEpoch(env);
+  return (await verifySignature(cookieSecret(env), sessionMessage(exp, epoch), sig)) ? { exp, epoch } : null;
 }
 
 export function generateApiKey(): string {
@@ -80,10 +114,15 @@ export async function resolvePrincipal(c: Context<AppEnv>): Promise<Principal | 
     throw new HttpError(401, "Invalid token.");
   }
 
-  if (await sessionValid(c.env, getCookie(c, SESSION_COOKIE))) {
+  const session = await readSession(c.env, getCookie(c, SESSION_COOKIE));
+  if (session) {
     const method = c.req.method;
     if (method !== "GET" && method !== "HEAD" && !c.req.header(CSRF_HEADER)) {
       throw new HttpError(403, `Missing ${CSRF_HEADER} header.`);
+    }
+    // Only on reads, so signing out (a DELETE) never races with a fresh cookie.
+    if (method === "GET" && session.exp - Date.now() < SESSION_TTL_SECONDS * 1000 - SESSION_RENEW_AFTER_MS) {
+      await createSession(c, session.epoch);
     }
     return { type: "admin", via: "session" };
   }

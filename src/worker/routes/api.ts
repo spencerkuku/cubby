@@ -41,6 +41,8 @@ import { PDF_CSP, contentDisposition, contentTypeFor, isPdf, sanitizeFilename } 
 import { isValidSlug, normalizeSlug } from "../lib/slug";
 import { getStats } from "../lib/stats";
 import { listVisits } from "../lib/visits";
+import { hasPasskeys, rpIdOf } from "../lib/passkeys";
+import { passkeyRoutes } from "./passkeys";
 import { replaceRoutes } from "./replace";
 import { uploadRoutes } from "./uploads";
 
@@ -50,7 +52,7 @@ const jsonBody = <T>(c: Context<AppEnv>) => parseJson<T>(c.req);
 
 // --- Public ---------------------------------------------------------------
 
-api.get("/config", (c) => c.json(publicConfig(c.env, c.req.url)));
+api.get("/config", async (c) => c.json(publicConfig(c.env, c.req.url, await hasPasskeys(c.env, rpIdOf(c)))));
 
 api.get("/session", (c) => {
   const p = c.get("principal");
@@ -90,6 +92,9 @@ api.get("/inbox/:id", async (c) => {
   };
   return c.json(res);
 });
+
+// Passkey sign-in and management, and "sign out everywhere".
+api.route("/", passkeyRoutes);
 
 // Uploads handle their own auth (API caller or inbox).
 api.route("/", uploadRoutes);
