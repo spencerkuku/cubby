@@ -109,6 +109,30 @@ export interface ItemStats {
   devices: { value: string; count: number }[];
 }
 
+export type VisitAction = "visit" | "download" | "blocked";
+
+/** One entry of the access log. */
+export interface Visit {
+  id: number;
+  slug: string;
+  at: number;
+  /** `blocked`: a crawler that was refused. */
+  action: VisitAction;
+  ip: string;
+  country: string | null;
+  /** The network operator the IP belongs to. */
+  network: string | null;
+  device: string | null;
+  userAgent: string | null;
+  referrer: string | null;
+  filename: string | null;
+}
+
+export interface VisitList {
+  visits: Visit[];
+  next: number | null;
+}
+
 export interface ApiKey {
   id: string;
   name: string;

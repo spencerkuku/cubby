@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { runCleanup } from "../src/worker/lib/cleanup";
-import { call, json, post, upload } from "./helpers";
+import { call, eventually, json, post, upload } from "./helpers";
 
 const ip = () => ({ "cf-connecting-ip": `203.0.113.${Math.floor(Math.random() * 250) + 1}-${crypto.randomUUID()}` });
 
@@ -270,5 +270,118 @@ describe("script sources", () => {
     const doc = await json(upload("x.docx", "PK"));
     const viewer = await call(`/${doc.slug}`, { token: null, headers: { "sec-fetch-dest": "document" } });
     expect(viewer.headers.get("content-security-policy")).toContain("script-src https://drop.example.com/assets/");
+  });
+});
+
+describe("bots and the access log", () => {
+  const visits = (query: string) => json(call(`/api/visits?${query}`));
+  const logged = (slug: string, n: number) => eventually(() => visits(`slug=${slug}`), (v) => v.visits.length >= n);
+
+  it("refuses self-declared crawlers but not browsers, scripts or link previews", async () => {
+    const item = await json(upload("notes.txt", "private notes"));
+    for (const ua of [
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)",
+      "Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
+      "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)",
+      "Scrapy/2.11.0 (+https://scrapy.org)",
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36",
+    ]) {
+      const res = await call(`/${item.slug}`, { token: null, headers: { "user-agent": ua } });
+      expect(res.status, ua).toBe(403);
+      expect(await res.text()).not.toContain("private notes");
+    }
+    for (const ua of [
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+      "curl/8.4.0",
+      "ShareX/16.0.1",
+      "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+      "facebookexternalhit/1.1;line-poker/1.0",
+    ]) {
+      expect((await call(`/${item.slug}`, { token: null, headers: { "user-agent": ua } })).status, ua).toBe(200);
+    }
+    // Crawlers may still read robots.txt, which tells them to stay away.
+    expect((await call("/robots.txt", { token: null, headers: { "user-agent": "Googlebot/2.1" } })).status).toBe(200);
+  });
+
+  it("marks every public response noindex", async () => {
+    const file = await json(upload("a.txt", "a"));
+    const link = await json(post("/api/links", { url: "https://example.org/" }));
+    const paste = await json(post("/api/pastes", { content: "hi" }));
+    for (const path of [`/${file.slug}`, `/${link.slug}`, `/${paste.slug}`, `/${paste.slug}/raw`, "/no-such-link"]) {
+      expect((await call(path, { token: null })).headers.get("x-robots-tag"), path).toContain("noindex");
+    }
+  });
+
+  it("logs visits and downloads with the visitor's IP address", async () => {
+    const file = await json(upload("report.pdf", "%PDF-1.4"));
+    const link = await json(post("/api/links", { url: "https://example.org/" }));
+    await call(`/${file.slug}`, { token: null, headers: { "cf-connecting-ip": "203.0.113.7", "user-agent": "curl/8.4.0", referer: "https://www.example.net/page" } });
+    await call(`/${link.slug}`, { token: null, headers: { "cf-connecting-ip": "2001:db8::1" } });
+    // A resumed download is not a second one.
+    await call(`/${file.slug}`, { token: null, headers: { "cf-connecting-ip": "203.0.113.7", range: "bytes=4-" } });
+    // Refused crawlers are logged too.
+    await call(`/${file.slug}`, { token: null, headers: { "cf-connecting-ip": "198.51.100.99", "user-agent": "GPTBot/1.2" } });
+
+    const { visits: fileLog } = await logged(file.slug, 2);
+    expect(fileLog).toHaveLength(2);
+    const download = fileLog.find((v: any) => v.action === "download");
+    expect(download).toMatchObject({ ip: "203.0.113.7", filename: "report.pdf", device: "cli", referrer: "example.net", userAgent: "curl/8.4.0" });
+    expect(fileLog.find((v: any) => v.action === "blocked")).toMatchObject({ ip: "198.51.100.99" });
+
+    const { visits: linkLog } = await logged(link.slug, 1);
+    expect(linkLog[0]).toMatchObject({ action: "visit", ip: "2001:db8::1", filename: null });
+
+    // `since` hides what an earlier item with the same slug received.
+    expect((await visits(`slug=${file.slug}&since=${Date.now() + 60_000}`)).visits).toHaveLength(0);
+    // Search by IP across all links, and page through.
+    expect((await visits("q=203.0.113")).visits.every((v: any) => v.ip.startsWith("203.0.113"))).toBe(true);
+    const first = await visits("limit=1");
+    expect(first.visits).toHaveLength(1);
+    expect(first.next).toBe(first.visits[0].id);
+    expect((await visits(`limit=1&before=${first.next}`)).visits[0].id).toBeLessThan(first.next);
+  });
+
+  it("logs each download from a bundle under the bundle's link", async () => {
+    const bundle = await json(post("/api/bundles", {}));
+    const a = await json(upload("a.txt", "alpha", { query: `bundle=${bundle.slug}` }));
+    await post(`/api/bundles/${bundle.slug}/complete`, {});
+    await call(`/${bundle.slug}`, { token: null, headers: { "cf-connecting-ip": "203.0.113.50" } });
+    await call(`/${bundle.slug}/${a.slug}`, { token: null, headers: { "cf-connecting-ip": "203.0.113.50" } });
+    const { visits: log } = await logged(bundle.slug, 2);
+    expect(log.map((v: any) => v.action).sort()).toEqual(["download", "visit"]);
+    expect(log.find((v: any) => v.action === "download").filename).toBe("a.txt");
+  });
+
+  it("keeps the log to the owner and drops old entries", async () => {
+    expect((await call("/api/visits", { token: null })).status).toBe(401);
+    const key = await json(post("/api/keys", { name: "uploader", scope: "upload" }));
+    expect((await call("/api/visits", { token: key.token })).status).toBe(403);
+
+    const link = await json(post("/api/links", { url: "https://example.org/" }));
+    await call(`/${link.slug}`, { token: null });
+    await logged(link.slug, 1);
+    await runCleanup(env, Date.now() + 181 * 86400_000);
+    expect((await visits(`slug=${link.slug}`)).visits).toHaveLength(0);
+  });
+
+  it("locks out an IP that keeps guessing links, for real links too", async () => {
+    const item = await json(upload("real.txt", "real"));
+    const headers = ip();
+    let last = 0;
+    for (let i = 0; i < 40 && last !== 429; i++) last = (await call(`/guess${i}`, { token: null, headers })).status;
+    expect(last).toBe(429);
+    expect((await call(`/${item.slug}`, { token: null, headers })).status).toBe(429);
+    // Addresses in one IPv6 /64 count as the same guesser.
+    const net = `2001:db8:${Math.floor(Math.random() * 65535).toString(16)}:1`;
+    last = 0;
+    for (let i = 0; i < 40 && last !== 429; i++) last = (await call(`/v6guess${i}`, { token: null, headers: { "cf-connecting-ip": `${net}::${i + 1}` } })).status;
+    expect(last).toBe(429);
+    expect((await call(`/${item.slug}`, { token: null, headers: { "cf-connecting-ip": `${net}:0:0:0:ffff` } })).status).toBe(429);
+    // Other visitors are unaffected, and browser noise never counts as a guess.
+    expect((await call(`/${item.slug}`, { token: null })).status).toBe(200);
+    const quiet = ip();
+    for (let i = 0; i < 40; i++) await call("/favicon.ico", { token: null, headers: quiet });
+    expect((await call(`/${item.slug}`, { token: null, headers: quiet })).status).toBe(200);
   });
 });

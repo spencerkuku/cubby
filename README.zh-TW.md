@@ -18,6 +18,8 @@
 - **每個項目都能加保護**：密碼、觀看次數上限、閱後即焚、到期時間、私人模式。
 - **收件連結**：把連結傳給別人，對方不用註冊就能上傳檔案給你。你可以限制檔案數、單檔大小和到期時間。
 - **點擊分析**：每個項目都有每日次數、國家、來源網站和裝置的統計。
+- **訪問紀錄**：每一次訪問和下載都會記下對方的 IP 位址、國家、網路業者和裝置；可以看單一連結的，也可以看全部並用 IP 搜尋。
+- **防 bot**：自稱是爬蟲的程式（搜尋引擎、AI 爬蟲、SEO 爬蟲、整站下載工具、無頭瀏覽器）一律拒絕，所有頁面都標成 `noindex`，一直亂猜連結的 IP 會被鎖住。
 - **API key**：分成「只能上傳」和「完整權限」兩種，每台裝置可以各自撤銷。
 - **現成的工具整合**：ShareX（匯出 `.sxcu` 設定檔）、iOS 捷徑和 `curl`。
 - **QR code**：每個連結都能產生。
@@ -181,6 +183,7 @@ curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
 | `GET` | `/api/items?kind=&q=&before=` | full |
 | `GET` / `PATCH` / `DELETE` | `/api/items/:slug` | full |
 | `GET` | `/api/items/:slug/stats?days=30` | full |
+| `GET` | `/api/visits?slug=&q=&before=&limit=`（訪問紀錄；`q` 比對 IP、短碼或檔名的開頭） | full |
 | `GET` | `/api/items/:slug/content`（擁有者下載，不計觀看次數） | full |
 | `PUT` | `/api/items/:slug/file/:name`（更換檔案內容） | full |
 | `GET` / `POST` / `DELETE` | `/api/inboxes`、`/api/inboxes/:id` | full |
@@ -201,6 +204,8 @@ curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
 
 這是給單一擁有者用的工具：你自己部署，只有你（和你發的 API key）能建立內容。訪客只能打開你分享出去的東西。
 
+- **盡可能擋掉 bot 和爬蟲**：`User-Agent` 自稱是已知爬蟲的請求（Googlebot、GPTBot、ClaudeBot、AhrefsBot、Scrapy、無頭 Chrome 等）會收到 403，並在訪問紀錄裡標成「已擋下」。`robots.txt` 禁止所有爬取，每個回應都帶 `X-Robots-Tag: noindex`。同一個 IP（IPv6 以 /64 計）一分鐘內請求超過 30 個不存在的連結，就會被鎖 10 分鐘、任何連結都打不開。這是盡力而為的防護：鎖定狀態是各個 Cloudflare 機房各自記錄的，用自己的網域時最可靠。隨機短碼預設 6 個字元，把 `SLUG_LENGTH` 調大可以讓亂猜更不可行。聊天軟體的連結預覽、`curl` 和 ShareX 不受影響。偽裝成一般瀏覽器的 bot，程式本身分辨不出來，所以敏感的內容請加上密碼、到期時間、觀看次數上限或設成私人；用自己的網域時，也可以在 Cloudflare 後台替該網域開啟內建的 bot 防護。
+- **訪問紀錄會儲存 IP 位址**：每一次計入的訪問和下載（不含密碼頁、`HEAD` 請求和續傳的區段）會連同 IP 位址、國家、網路業者、裝置和 `User-Agent` 保留 180 天，只有你看得到（後台「訪問紀錄」，或各連結的詳細資料）。IP 位址在許多地區屬於個人資料，有需要的話請在你自己的隱私說明裡提到。
 - **上傳的檔案無法在你的網域上執行程式碼**：只有圖片、音訊、影片、PDF 和純文字會在瀏覽器顯示，其他類型（HTML、SVG、JavaScript…）一律強制下載。每個檔案回應都會帶 `X-Content-Type-Options: nosniff` 和沙箱化的 `Content-Security-Policy`。如果要完全隔離，可以把 `FILES_HOST` 設成另一個子網域，並把它也加成這個 Worker 的 custom domain，檔案就只會從那個網域提供。
 - **登入**：使用 `HttpOnly`、`SameSite=Strict` 的 session cookie，網頁上的 JS 讀不到。會改變資料的請求還要帶自訂 header 來防 CSRF。Token 比對採用固定時間比較，避免時間差攻擊。Session 不存在伺服器端：登出只會清掉該瀏覽器的 cookie；要讓所有瀏覽器登出，請更換 `ADMIN_TOKEN`。
 - **管理後台**：回應帶有嚴格的 `Content-Security-Policy`（不允許行內腳本）、`X-Frame-Options: DENY` 和 `nosniff`。

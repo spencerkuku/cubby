@@ -8,14 +8,16 @@ import { ItemList } from "./components/items";
 import { KeysPage } from "./components/keys";
 import { Login } from "./components/login";
 import { SettingsPage } from "./components/settings";
+import { LogPage } from "./components/visits";
 import { LangSwitch, ToastHost } from "./components/ui";
 import { onLangChange, t } from "./i18n";
 
-type Route = "drops" | "received" | "inboxes" | "keys" | "settings";
+type Route = "drops" | "received" | "inboxes" | "log" | "keys" | "settings";
 
 const ROUTES: { route: Route; path: string; label: () => string }[] = [
   { route: "drops", path: "/admin", label: () => t.navDrops },
   { route: "inboxes", path: "/admin/inboxes", label: () => t.navInboxes },
+  { route: "log", path: "/admin/log", label: () => t.navLog },
   { route: "keys", path: "/admin/keys", label: () => t.navKeys },
   { route: "settings", path: "/admin/settings", label: () => t.navSettings },
 ];
@@ -96,6 +98,7 @@ function Dashboard({ config, onLogout }: { config: PublicConfig; onLogout: () =>
         </>
       )}
       {route === "inboxes" && <InboxesPage onShowReceived={() => navigate("/admin/received")} />}
+      {route === "log" && <LogPage />}
       {route === "keys" && <KeysPage config={config} />}
       {route === "settings" && <SettingsPage config={config} />}
     </div>

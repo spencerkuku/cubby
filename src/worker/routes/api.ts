@@ -40,6 +40,7 @@ import {
 import { PDF_CSP, contentDisposition, contentTypeFor, isPdf, sanitizeFilename } from "../lib/mime";
 import { isValidSlug, normalizeSlug } from "../lib/slug";
 import { getStats } from "../lib/stats";
+import { listVisits } from "../lib/visits";
 import { replaceRoutes } from "./replace";
 import { uploadRoutes } from "./uploads";
 
@@ -303,6 +304,22 @@ api.get("/items/:slug/stats", requireAuth("full"), async (c) => {
   const row = await requireItem(c.env, c.req.param("slug"));
   const days = Math.min(Math.max(Number(c.req.query("days")) || 30, 1), 180);
   return c.json(await getStats(c.env, row.slug, days));
+});
+
+// The access log: every visit, download and refused crawler with its IP address, newest first.
+// `slug` narrows it to one link; `q` matches an IP address, slug or filename from its start;
+// `since` (unix ms) leaves out entries of an earlier item that had the same slug.
+api.get("/visits", requireAuth("full"), async (c) => {
+  const slug = c.req.query("slug");
+  return c.json(
+    await listVisits(c.env, {
+      slug: slug ? normalizeSlug(slug) : undefined,
+      q: c.req.query("q")?.trim() || undefined,
+      before: Number(c.req.query("before")) || undefined,
+      since: Number(c.req.query("since")) || undefined,
+      limit: Math.min(Math.max(Number(c.req.query("limit")) || 50, 1), 200),
+    }),
+  );
 });
 
 /** Owner download: works for private and password-protected items and never counts a view. */

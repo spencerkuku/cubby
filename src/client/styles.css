@@ -972,6 +972,74 @@ a {
   white-space: nowrap;
 }
 
+/* ---------- Access log ---------- */
+
+.visit-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+}
+
+.visit-log li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.visit-log li:first-child {
+  border-top: 0;
+}
+
+.visit-log time {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.visit-ip {
+  overflow-wrap: anywhere;
+}
+
+button.visit-ip {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+button.visit-ip:hover {
+  text-decoration: underline;
+}
+
+.visit-action {
+  font-size: 12px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.visit-action.download {
+  background: var(--mint-soft);
+}
+
+.visit-action.blocked {
+  background: var(--flare-soft);
+}
+
+.visit-details {
+  flex-basis: 100%;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Panels (keys, inboxes, settings) ---------- */
 
 .page-title {
