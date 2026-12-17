@@ -5,6 +5,23 @@ import { call, eventually, json, post, upload } from "./helpers";
 
 const ip = () => ({ "cf-connecting-ip": `203.0.113.${Math.floor(Math.random() * 250) + 1}-${crypto.randomUUID()}` });
 
+/**
+ * Repeat a request until it is rate-limited, and return the statuses seen. The limiter counts
+ * per clock minute, so a burst that happens to straddle a minute boundary is split over two
+ * windows and may reach neither limit: in that case the burst is simply run once more.
+ */
+async function untilLimited(tries: number, attempt: (i: number) => Promise<Response>): Promise<number[]> {
+  let statuses: number[] = [];
+  for (let round = 0; round < 2; round++) {
+    statuses = [];
+    for (let i = 0; i < tries; i++) {
+      statuses.push((await attempt(round * tries + i)).status);
+      if (statuses.at(-1) === 429) return statuses;
+    }
+  }
+  return statuses;
+}
+
 describe("access control", () => {
   it("refuses every management route without credentials", async () => {
     const routes: [string, string][] = [
@@ -49,12 +66,9 @@ describe("access control", () => {
 
   it("throttles admin-token guessing via the Bearer header", async () => {
     const headers = ip();
-    let last = 0;
-    for (let i = 0; i < 125; i++) {
-      last = (await call("/api/items", { token: `wrong-token-guess-${i}`, headers })).status;
-      if (last === 429) break;
-    }
-    expect(last).toBe(429);
+    const statuses = await untilLimited(125, (i) => call("/api/items", { token: `wrong-token-guess-${i}`, headers }));
+    expect(statuses.at(-1)).toBe(429);
+    expect(statuses.slice(0, -1).every((s) => s === 401)).toBe(true);
     // Even the right token is refused from that client until the window passes.
     expect((await call("/api/items", { headers })).status).toBe(429);
   });
@@ -62,12 +76,10 @@ describe("access control", () => {
   it("throttles password guesses on a protected link", async () => {
     const item = await json(post("/api/links", { url: "https://example.org/", password: "pw" }));
     const headers = { ...ip(), "content-type": "application/x-www-form-urlencoded" };
-    const statuses: number[] = [];
-    for (let i = 0; i < 12; i++) {
-      statuses.push((await call(`/${item.slug}/unlock`, { method: "POST", token: null, headers, body: "password=nope" })).status);
-    }
-    expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
+    const statuses = await untilLimited(12, () => call(`/${item.slug}/unlock`, { method: "POST", token: null, headers, body: "password=nope" }));
     expect(statuses.at(-1)).toBe(429);
+    expect(statuses.length).toBeGreaterThan(1);
+    expect(statuses.slice(0, -1).every((s) => s === 401)).toBe(true);
   });
 
   it("does not log in when the token is not a string", async () => {
@@ -368,15 +380,13 @@ describe("bots and the access log", () => {
   it("locks out an IP that keeps guessing links, for real links too", async () => {
     const item = await json(upload("real.txt", "real"));
     const headers = ip();
-    let last = 0;
-    for (let i = 0; i < 40 && last !== 429; i++) last = (await call(`/guess${i}`, { token: null, headers })).status;
-    expect(last).toBe(429);
+    const guesses = await untilLimited(40, (i) => call(`/guess${i}`, { token: null, headers }));
+    expect(guesses.at(-1)).toBe(429);
     expect((await call(`/${item.slug}`, { token: null, headers })).status).toBe(429);
     // Addresses in one IPv6 /64 count as the same guesser.
     const net = `2001:db8:${Math.floor(Math.random() * 65535).toString(16)}:1`;
-    last = 0;
-    for (let i = 0; i < 40 && last !== 429; i++) last = (await call(`/v6guess${i}`, { token: null, headers: { "cf-connecting-ip": `${net}::${i + 1}` } })).status;
-    expect(last).toBe(429);
+    const v6 = await untilLimited(40, (i) => call(`/v6guess${i}`, { token: null, headers: { "cf-connecting-ip": `${net}::${i + 1}` } }));
+    expect(v6.at(-1)).toBe(429);
     expect((await call(`/${item.slug}`, { token: null, headers: { "cf-connecting-ip": `${net}:0:0:0:ffff` } })).status).toBe(429);
     // Other visitors are unaffected, and browser noise never counts as a guess.
     expect((await call(`/${item.slug}`, { token: null })).status).toBe(200);
